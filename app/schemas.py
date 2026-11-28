@@ -59,11 +59,13 @@ class ExtractedStep(BaseModel):
     reason: str = Field(description="Why this step is needed.")
     page_number: int = Field(
         description="The n of the '=== PAGE n ===' marker where this step or its result is shown. "
-        "For AI-derived steps, the page where the problem is."
+        "For AI-derived steps, the page that explains the rule, formula or method the step applies "
+        "(the page where the problem is only if no page explains it)."
     )
     source_quote: str = Field(
         description="Plain text copied exactly, character for character, from that page's text "
-        "that shows this step. Empty string when ai_derived is true."
+        "that shows this step (for AI-derived steps: that shows the rule or method it applies). "
+        "Empty string only for an AI-derived step whose method no page explains."
     )
     ai_derived: bool = Field(
         description="true only if neither this step nor its result is shown in the slides."

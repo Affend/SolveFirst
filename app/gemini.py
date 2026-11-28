@@ -46,15 +46,19 @@ Rules:
    - result: the value obtained in this step, with units if any. Empty string if none.
    - reason: why this step is needed.
    - page_number: the n of the "=== PAGE n ===" marker of the page that shows this step
-     or its result. Use the PDF page number from the marker, NOT a slide number printed
-     on the slide.
+     or its result (for AI-derived steps, see ai_derived below). Use the PDF page number
+     from the marker, NOT a slide number printed on the slide.
    - source_quote: a short piece of text (about one line) copied exactly, character for
      character, from that page's text below. Copy it as plain text exactly as it appears
      in the page text, not rewritten as LaTeX. Do not paraphrase, translate, or fix typos.
    - ai_derived: true only if neither this step nor its result is shown in the slides.
      If the slides show the result but skip the arithmetic, ai_derived is false.
-     For AI-derived steps, set source_quote to "" and page_number to the page where the
-     problem is.
+     An AI-derived step still needs its source in the slides: set page_number to the page
+     that explains the rule, formula or method the step applies (for example the page that
+     defines the formula or lists the steps of the algorithm), and source_quote to a short
+     exact quote from that page that shows this rule, copied the same way as above.
+     Only if no page in the slides explains it, use the page where the problem is and set
+     source_quote to "".
 4. Show the equations. Every step that computes, updates or checks a value must have all
    three: formula (the general equation or rule, for example the interval update rule or
    the DFT sum), work (the values substituted into it, then the arithmetic, one line per
@@ -66,7 +70,7 @@ Rules:
    Every problem that involves any calculation must have at least one step with a formula.
 5. If a problem in the slides has no worked solution, still include it and solve it
    yourself, with the same full working. Every step you write for it must then have
-   ai_derived = true.
+   ai_derived = true, and cite the page that explains its method, as described in rule 3.
 6. Math format: formula and each line of work are LaTeX without $ signs. Write proper
    LaTeX, not code: subscripts in braces (x_{max}), multi-letter names as \\text{...}
    (\\text{low}, \\text{range}), and \\cdot for multiplication, never *. In text, result,
@@ -168,11 +172,41 @@ def _translate_error(exc: Exception) -> GeminiError:
     return GeminiError()
 
 
-def extract_problems(pdf_bytes: bytes, page_texts: list[str]) -> ExtractionResult:
-    """Send the PDF and its page text to Gemini and return the parsed problems."""
+def extra_options(thinking_level: str | None) -> dict:
+    """Optional settings for one Gemini call, sent only when they are set in .env.
+
+    The thinking level tells the model how much to reason before answering. Lite models
+    (e.g. gemini-3.5-flash-lite) skip most formulas at their default level, but write them
+    out at "high". None means: send nothing and use the model's default.
+    """
+    if thinking_level:
+        return {"generation_config": {"thinking_level": thinking_level}}
+    return {}
+
+
+def extract_problems(pdf_bytes: bytes, page_texts: list[str]) -> tuple[ExtractionResult, str]:
+    """Send the PDF and its page text to Gemini. Returns the problems and the model that found them.
+
+    If GEMINI_MODEL is overloaded (500/503) or out of quota (429) and GEMINI_FALLBACK_MODEL is
+    set, the same request goes once to the fallback model. A timeout does not switch models:
+    the student has already waited GEMINI_TIMEOUT_SECONDS by then.
+    """
+    model = settings.gemini_model
+    try:
+        return _ask_model(model, settings.gemini_thinking_level, pdf_bytes, page_texts), model
+    except (GeminiBusyError, GeminiQuotaError):
+        fallback = settings.gemini_fallback_model
+        if not fallback or fallback == model:
+            raise
+        logger.warning("%s is overloaded or out of quota; trying the fallback model %s.", model, fallback)
+    return _ask_model(fallback, settings.gemini_fallback_thinking_level, pdf_bytes, page_texts), fallback
+
+
+def _ask_model(model: str, thinking_level: str | None, pdf_bytes: bytes, page_texts: list[str]) -> ExtractionResult:
+    """One request to one model (the client retries once on overload). Raises GeminiError."""
     try:
         interaction = client.interactions.create(
-            model=settings.gemini_model,
+            model=model,
             input=[
                 {
                     # The PDF itself, so Gemini also sees equations, tables and diagrams.
@@ -191,14 +225,17 @@ def extract_problems(pdf_bytes: bytes, page_texts: list[str]) -> ExtractionResul
             # Do not keep the student's slides on Google's servers; we never continue the chat.
             store=False,
             timeout=settings.gemini_timeout_seconds,
+            **extra_options(thinking_level),
         )
     except Exception as exc:
-        # Log only the error type and status code, never the request or any key.
-        logger.error("Gemini call failed (%s, status %s).", type(exc).__name__, getattr(exc, "status_code", None))
+        # Log only the model, error type and status code, never the request or any key.
+        logger.error(
+            "Gemini call to %s failed (%s, status %s).", model, type(exc).__name__, getattr(exc, "status_code", None)
+        )
         raise _translate_error(exc) from exc
 
     try:
         return ExtractionResult.model_validate_json(interaction.output_text or "")
     except ValidationError as exc:
-        logger.error("Gemini answer did not match the schema (%s errors).", exc.error_count())
+        logger.error("%s's answer did not match the schema (%s errors).", model, exc.error_count())
         raise GeminiError() from exc

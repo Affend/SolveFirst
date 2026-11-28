@@ -35,6 +35,14 @@ services:
       - key: FRONTEND_ORIGINS
         sync: false
       # TIDB_CA_PATH is left out on purpose: the backend then uses certifi's certificates.
+      # GEMINI_THINKING_LEVEL is optional: add it (e.g. "high") in the Environment tab only if
+      # GEMINI_MODEL is set to a lite model.
+      # The backup model, tried when GEMINI_MODEL is overloaded or out of quota. Leave
+      # GEMINI_FALLBACK_MODEL empty to turn the backup off.
+      - key: GEMINI_FALLBACK_MODEL
+        sync: false
+      - key: GEMINI_FALLBACK_THINKING_LEVEL
+        sync: false
 
   # The React web app, built once and served as static files.
   - type: web

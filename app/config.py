@@ -31,6 +31,23 @@ def _required(name: str) -> str:
     return value
 
 
+# The values Gemini accepts for thinking_level (how much the model reasons before answering).
+THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+
+
+def _thinking_level(value: str | None) -> str | None:
+    """Optional GEMINI_THINKING_LEVEL. Empty means: send nothing, use the model's own default."""
+    if not value or not value.strip():
+        return None
+    level = value.strip().lower()
+    if level not in THINKING_LEVELS:
+        raise RuntimeError(
+            f"GEMINI_THINKING_LEVEL and GEMINI_FALLBACK_THINKING_LEVEL must be empty or one of: "
+            f"{', '.join(THINKING_LEVELS)}."
+        )
+    return level
+
+
 def _project_path(path_text: str) -> Path:
     """Turn a path from .env into an absolute path; relative paths start at the project root."""
     path = Path(path_text)
@@ -42,6 +59,9 @@ class Settings:
     gemini_api_key: str
     gemini_model: str
     gemini_timeout_seconds: int
+    gemini_thinking_level: str | None  # None = the model's default
+    gemini_fallback_model: str | None  # tried once when GEMINI_MODEL is overloaded or out of quota
+    gemini_fallback_thinking_level: str | None
     tidb_host: str
     tidb_port: int
     tidb_user: str
@@ -57,6 +77,11 @@ settings = Settings(
     gemini_api_key=_required("GEMINI_API_KEY"),
     gemini_model=_required("GEMINI_MODEL"),
     gemini_timeout_seconds=int(os.getenv("GEMINI_TIMEOUT_SECONDS", "180")),
+    # Optional. Lite models need "high" to write out every formula and calculation.
+    gemini_thinking_level=_thinking_level(os.getenv("GEMINI_THINKING_LEVEL")),
+    # Optional backup model. Empty = no fallback: an overloaded GEMINI_MODEL shows an error.
+    gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or None,
+    gemini_fallback_thinking_level=_thinking_level(os.getenv("GEMINI_FALLBACK_THINKING_LEVEL")),
     tidb_host=_required("TIDB_HOST"),
     tidb_port=int(_required("TIDB_PORT")),
     tidb_user=_required("TIDB_USER"),

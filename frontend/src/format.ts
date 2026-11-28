@@ -1,6 +1,6 @@
 // Small display helpers shared by the pages.
 
-import type { Problem } from "./types";
+import type { Problem, Step } from "./types";
 
 /** "1 step", "3 steps" */
 export function plural(count: number, word: string): string {
@@ -16,6 +16,13 @@ export function problemPage(problem: Problem): number | null {
 export function formulasUsed(problem: Problem): string[] {
   const formulas = problem.steps.map((step) => step.formula?.trim() ?? "").filter(Boolean);
   return [...new Set(formulas)];
+}
+
+/** The slide text an AI-derived step is based on (the rule or method it applies), or null.
+ * Only quotes our check found on that page are shown, so a student never sees an unchecked source. */
+export function aiStepSource(step: Step): string | null {
+  const quote = step.source_quote.trim();
+  return step.ai_derived && step.quote_verified && quote ? quote : null;
 }
 
 /** Number of steps the AI filled in (not shown in the slides). */

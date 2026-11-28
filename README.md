@@ -50,7 +50,12 @@ formulas; run **Find problems again** on them.
 
 **Two separate labels per step:**
 - `ai_derived` comes from Gemini: neither the step nor its result is shown in the slides. The
-  app shows a yellow **AI-derived** label.
+  app shows a yellow **AI-derived** label. An AI-derived step still cites its source: its
+  `page_number` and `source_quote` point to the slide that explains the rule, formula or method
+  it applies (for example the page with the algorithm), not to the problem's page. When the
+  quote check finds that quote, the step shows it ("Source, page 4: …") and its button reads
+  **Method on page 4**. Only if no slide explains the method does it point to the problem's page
+  with no quote. Decks processed before this rule need **Find problems again**.
 - `quote_verified` is our own check: was `source_quote` found in the text PyMuPDF extracted from
   that page? When it is false (and the step is not AI-derived), the app shows a subtle "Page
   reference not auto-verified" note. This usually means the slide's formula is an image or an
@@ -165,9 +170,14 @@ You need **two terminals**: one for the backend, one for the web app.
    A deck that was already processed comes back instantly from the database.
 2. Click **See the problems**. You see every example problem with the page it comes from.
 3. Open a problem: Given, Asked, Concept, Formulas used, then the numbered steps with their reasons.
-4. Click **Page N** on any step to show that slide beside the explanation. On a phone, the slide
-   opens full screen; tap **Close** to go back. Steps labeled **AI-derived** are not shown in
-   the slides and should be checked.
+4. On a laptop, the question's slide is always shown beside the explanation (top of the slide
+   column), so it stays in view while you scroll the steps. Click **Page N** on any step to show
+   that step's slide below the question's slide; **Hide** / **Show** (or clicking **Page N**
+   again) folds it away or brings it back. On a phone, the slides open inside the page instead:
+   the question's slide under the title (tap **Show**), and a step's slide right under that step
+   when you tap its **Page N** button. Steps labeled **AI-derived** are not shown in
+   the slides and should be checked. They quote the slide their method comes from, and their
+   **Method on page N** button opens that slide.
 5. The problem list shows which Gemini model found the problems. **Find problems again** runs
    the deck again with the current `GEMINI_MODEL` (asks first, because it uses Gemini quota).
 
@@ -232,11 +242,14 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
    | Variable | Service | Value |
    |---|---|---|
    | `GEMINI_API_KEY`, `GEMINI_MODEL` | api | as in your `.env` |
+   | `GEMINI_FALLBACK_MODEL`, `GEMINI_FALLBACK_THINKING_LEVEL` | api | as in your `.env` (e.g. `gemini-3.5-flash-lite`, `high`) |
    | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | as in your `.env` |
    | `FRONTEND_ORIGINS` | api | the web app's address, e.g. `https://solvefirst-web.onrender.com` |
    | `VITE_API_URL` | web | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
 
    `TIDB_CA_PATH` is not needed: the backend uses `certifi`. `MAX_UPLOAD_MB` is set to 20.
+   `GEMINI_THINKING_LEVEL` is optional: add it in the **Environment** tab only when
+   `GEMINI_MODEL` itself is a lite model (see "Which model").
 3. If you didn't know the two addresses yet, fill them in once both services exist
    (**Environment** tab of each service), then redeploy the web app, because `VITE_API_URL`
    is baked in when the app is built.
@@ -286,8 +299,8 @@ ORDER BY s.problem_id, s.step_number;
 | Problems requested before processing | 409 | Not processed yet. Call POST …/process first. |
 | Re-processing (`force=true`) a demo sample | 409 | Samples are stored results and can't be re-processed. |
 | The PDF is missing both in TiDB and in `uploads/` | 410 | Upload the file again. |
-| Gemini quota or rate limit | 429 | Gemini quota exceeded, with Google's limit and wait time, e.g. "Limit: 20 requests per day on Free Tier. Try again in 15h6m4s." |
-| Gemini overloaded (Google-side 500/503) | 503 | Gemini is overloaded right now … |
+| Gemini quota or rate limit (backup model too, if set) | 429 | Gemini quota exceeded, with Google's limit and wait time, e.g. "Limit: 20 requests per day on Free Tier. Try again in 15h6m4s." |
+| Gemini overloaded (Google-side 500/503; backup model too, if set) | 503 | Gemini is overloaded right now … |
 | Gemini took longer than `GEMINI_TIMEOUT_SECONDS` (default 180) | 504 | Gemini took too long to respond. |
 | Gemini rejected the API key, or sent an answer that does not match the schema | 502 | … |
 | TiDB unreachable or login rejected | 503 | Database is unreachable … |
@@ -300,10 +313,37 @@ To save quota, the app retries a failed Gemini call at most once, and only when 
 overloaded (500/503) or slow, never on 429. Processing a deck again that is already processed
 is free: it is served from TiDB.
 
-**Which model:** we use `gemini-3.5-flash`. On the 19-page Arithmetic Coding deck it found all
-8 example problems with correct working, while `gemini-3.1-flash-lite` found only 2. Flash-lite
-is faster and is the fallback when 3.5-flash is overloaded (503) or out of quota: set
-`GEMINI_MODEL` to it and process the deck again.
+**Which model:** we use `gemini-3.5-flash`. When Google is busy it can be slow or overloaded
+(503), so `gemini-3.5-flash-lite` with thinking level `high` is the backup. Results on the
+19-page Arithmetic Coding deck (8 example problems):
+
+| Model | Problems found | Steps with a formula | Time | Answers |
+|---|---|---|---|---|
+| `gemini-3.5-flash` | 8 | 31 of 31 | 87 s | all correct |
+| `gemini-3.5-flash-lite`, thinking `high` | 8 | 27 of 46 | 31 s | 4 wrong (3 compression ratios, 1 binary code) |
+| `gemini-3.5-flash-lite`, default thinking | 8 | 4 of 13 | 8 s | vague, few numbers |
+| `gemini-3.1-flash-lite` | 2 | 2 of 8 | 12 s | too few problems |
+
+**Automatic backup:** with these lines in `.env`, a deck goes to the backup model by itself
+when `GEMINI_MODEL` is overloaded (500/503) or out of quota (429):
+
+```
+GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_THINKING_LEVEL=high
+```
+
+- The backup is tried once per deck. A timeout does not switch models, because the student has
+  already waited `GEMINI_TIMEOUT_SECONDS` by then.
+- The problem list shows which model found the problems ("Found with gemini-3.5-flash-lite"), and
+  the server log says when the backup was used. Run the deck again later with **Find problems
+  again** for the more accurate 3.5-flash result.
+- Each model has its own free-tier daily quota, so the backup also helps when 3.5-flash's quota
+  runs out.
+- Leave `GEMINI_FALLBACK_MODEL` empty to turn the backup off.
+
+Lite models skip most formulas at their default thinking level, so always use thinking level
+`high` with them: `GEMINI_FALLBACK_THINKING_LEVEL` for the backup, or `GEMINI_THINKING_LEVEL`
+if `GEMINI_MODEL` itself is a lite model.
 
 ## Unit tests
 

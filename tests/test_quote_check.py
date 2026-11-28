@@ -1,6 +1,7 @@
 """Offline tests for the quote check. Run with: pytest"""
 
 from app.quote_check import check_quote, compact_math, is_quote_on_page, numbers_in
+from app.schemas import ExtractedProblem, ExtractedStep, ExtractionResult
 
 PAGE = """Example 2: Free fall
 A ball is dropped from a height of 20 m.
@@ -121,3 +122,32 @@ def test_check_quote_on_the_wrong_page():
 
 def test_check_quote_page_outside_deck():
     assert not check_quote("dropped from a height of 20 m", 5, [PAGE])
+
+
+def test_ai_derived_step_keeps_the_page_and_quote_of_its_method():
+    # An AI-derived step cites the slide that explains its method (here page 1), not the
+    # problem's page (page 2), and its quote is checked against that page like any other.
+    from app.main import build_problem_rows  # imports the app, so it needs a .env
+
+    pages = [
+        "Algorithm\nN+K(N-1) <= 2n\nK = number of iterations",
+        "Exercise\nDesign a 3 bit Tunstall code for {a, b, c}",
+    ]
+    step = ExtractedStep(
+        text="Find K.",
+        formula=r"N + K(N-1) \le 2^n",
+        work=[r"3 + K(3-1) \le 8", "K = 2"],
+        result="$K = 2$",
+        reason="K limits the number of expansions.",
+        page_number=1,
+        source_quote="N+K(N-1) <= 2n",
+        ai_derived=True,
+    )
+    problem = ExtractedProblem(
+        title="Exercise", page_number=2, given="", asked="", concept="", steps=[step], final_answer=""
+    )
+    [row] = build_problem_rows(ExtractionResult(problems=[problem]), pages)
+    assert row.page_number == 2
+    assert row.steps[0].page_number == 1
+    assert row.steps[0].ai_derived is True
+    assert row.steps[0].quote_verified is True

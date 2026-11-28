@@ -4,8 +4,8 @@ import { ErrorBox } from "../components/ErrorBox";
 import { Layout } from "../components/Layout";
 import { MathBlock, RichText } from "../components/Math";
 import { SampleBadge } from "../components/SampleBadge";
-import { SlidePanel } from "../components/SlidePanel";
-import { formulasUsed, problemPage } from "../format";
+import { PhoneQuestionSlide, PhoneStepSlide, SlidePanel, type ShownStep } from "../components/SlidePanel";
+import { aiStepSource, formulasUsed, problemPage } from "../format";
 import { useProblems } from "../useProblems";
 
 // Shown on hover over "Page reference not auto-verified".
@@ -18,9 +18,11 @@ export function SolutionPage() {
   const documentId = params.documentId ?? "";
   const problemId = Number(params.problemId);
   const { state, retry } = useProblems(documentId);
-  // The step whose slide is shown (null = show the page where the problem is stated).
+  // The step whose slide is shown: under the question's slide on a laptop, under the step
+  // itself on a phone (null = no step clicked yet).
   const [activeStep, setActiveStep] = useState<number | null>(null);
-  const [slideOpenOnPhone, setSlideOpenOnPhone] = useState(false);
+  // Hide folds the step's slide away; clicking a step's page button opens it again.
+  const [stepSlideHidden, setStepSlideHidden] = useState(false);
 
   // Start at the top when opening a problem (coming from a scrolled list).
   useEffect(() => {
@@ -66,14 +68,23 @@ export function SolutionPage() {
   }
 
   const shownStep = problem.steps.find((step) => step.step_number === activeStep);
-  const shownPage = shownStep?.page_number ?? problemPage(problem);
+  const questionPage = problemPage(problem);
   const hasAiSteps = problem.steps.some((step) => step.ai_derived);
   const formulas = formulasUsed(problem);
 
-  function showSlideFor(stepNumber: number) {
-    setActiveStep(stepNumber);
-    setSlideOpenOnPhone(true);
+  // A step's page button opens its slide, or hides it again if that slide is already open.
+  function toggleSlideFor(stepNumber: number) {
+    if (stepNumber === activeStep && !stepSlideHidden) {
+      setStepSlideHidden(true);
+    } else {
+      setActiveStep(stepNumber);
+      setStepSlideHidden(false);
+    }
   }
+
+  const shownSlide: ShownStep | null = shownStep
+    ? { number: shownStep.step_number, page: shownStep.page_number, isMethod: aiStepSource(shownStep) !== null }
+    : null;
 
   return (
     <Layout wide>
@@ -89,6 +100,10 @@ export function SolutionPage() {
             <p className="sample-line">
               <SampleBadge />
             </p>
+          )}
+          {/* Phone only: the question's slide, folded away until the student taps Show. */}
+          {questionPage !== null && (
+            <PhoneQuestionSlide key={problem.id} documentId={documentId} pageNumber={questionPage} />
           )}
 
           <section className="field">
@@ -127,12 +142,13 @@ export function SolutionPage() {
               <p className="ai-note" role="note">
                 <span className="badge-ai">AI-derived</span> steps are not shown in the slides.
                 SolveFirst added them to complete the solution, so check them against your notes or
-                with your lecturer.
+                with your lecturer. Where the slides explain the method, the step links to that page.
               </p>
             )}
             <ol className="steps">
               {problem.steps.map((step) => {
                 const isActive = step.step_number === activeStep;
+                const source = aiStepSource(step); // the slide text an AI-derived step is based on
                 return (
                   <li
                     key={step.step_number}
@@ -176,14 +192,22 @@ export function SolutionPage() {
                         <strong>Why:</strong> <RichText text={step.reason} />
                       </p>
 
+                      {/* 6. For AI-derived steps: the slide text the method comes from */}
+                      {source && (
+                        <blockquote className="step-source">
+                          <span className="math-label">Source, page {step.page_number}:</span>{" "}
+                          “{source}”
+                        </blockquote>
+                      )}
+
                       <div className="step-footer">
                         <button
                           type="button"
                           className="page-link"
-                          aria-pressed={isActive}
-                          onClick={() => showSlideFor(step.step_number)}
+                          aria-pressed={isActive && !stepSlideHidden}
+                          onClick={() => toggleSlideFor(step.step_number)}
                         >
-                          Page {step.page_number}
+                          {source ? `Method on page ${step.page_number}` : `Page ${step.page_number}`}
                         </button>
                         {step.ai_derived ? (
                           <span className="badge-ai">AI-derived</span>
@@ -195,6 +219,16 @@ export function SolutionPage() {
                           )
                         )}
                       </div>
+
+                      {/* 7. Phone only: this step's slide, opened right here by its page button */}
+                      {isActive && shownSlide && (
+                        <PhoneStepSlide
+                          documentId={documentId}
+                          step={shownSlide}
+                          open={!stepSlideHidden}
+                          onHide={() => setStepSlideHidden(true)}
+                        />
+                      )}
                     </div>
                   </li>
                 );
@@ -212,12 +246,14 @@ export function SolutionPage() {
           </section>
         </article>
 
-        {shownPage !== null && (
+        {/* Laptop only: the slide column beside the explanation. */}
+        {(questionPage !== null || shownSlide) && (
           <SlidePanel
             documentId={documentId}
-            pageNumber={shownPage}
-            openOnPhone={slideOpenOnPhone}
-            onClose={() => setSlideOpenOnPhone(false)}
+            questionPage={questionPage}
+            step={shownSlide}
+            stepSlideHidden={stepSlideHidden}
+            onToggleStepSlide={() => setStepSlideHidden((hidden) => !hidden)}
           />
         )}
       </div>

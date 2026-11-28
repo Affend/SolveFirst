@@ -324,7 +324,8 @@ def process_document(
 
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
-    extraction = extract_problems(pdf_bytes, page_texts)  # raises GeminiError on failure
+    # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
+    extraction, model_used = extract_problems(pdf_bytes, page_texts)
     problems = build_problem_rows(extraction, page_texts)
 
     # Lock the document row and check again, in case a second click processed it meanwhile.
@@ -335,15 +336,15 @@ def process_document(
         document.problems = problems  # old problems (and their steps) are deleted
         document.status = "processed"
         document.message = f"Found {len(problems)} example problem(s)." if problems else NO_PROBLEMS_MESSAGE
-        document.model_name = settings.gemini_model
+        document.model_name = model_used  # shown as "Found with …" on the problem list
         document.processed_at = utc_now()
         db.commit()  # all problems and steps are saved together, or not at all
         step_count = sum(len(p.steps) for p in problems)
         verified = sum(s.quote_verified for p in problems for s in p.steps)
         ai_derived = sum(s.ai_derived for p in problems for s in p.steps)
         logger.info(
-            "Document %s processed: %s problems, %s steps, %s quotes verified, %s AI-derived.",
-            document.id, len(problems), step_count, verified, ai_derived,
+            "Document %s processed with %s: %s problems, %s steps, %s quotes verified, %s AI-derived.",
+            document.id, model_used, len(problems), step_count, verified, ai_derived,
         )
         return problems_response(document, cached=False)
 
