@@ -8,7 +8,7 @@ the PDF page it came from. Steps the slides do not support are labeled **AI-deri
 **Live demo:** _not deployed yet. The address will be added here after deployment (see
 "Deploy to Render" below)._
 
-Built for STACK 2026.
+Built by Team Four Horsemen (Telkom University) for STACK 2026, Case 1: Smarter Campus and Learning.
 - **Milestone 1:** the backend (FastAPI + Gemini + TiDB).
 - **Milestone 2:** the web app (React + Vite + TypeScript in `frontend/`).
 - **Milestone 3:** stored demo samples, and deployment to Render.
@@ -76,6 +76,15 @@ document (`"already_uploaded": true`), so it is not processed twice.
 `GEMINI_MODEL` to a stronger model, use **Find problems again** on the problem list page, or call
 `POST /documents/{id}/process?force=true`. The new result replaces the old one, and if Gemini
 fails, the old result stays untouched.
+
+**Backup model:** the main model is set by `GEMINI_MODEL` (we use `gemini-3.5-flash`). If Gemini
+answers 503/500 (overloaded) or 429 (daily quota used up), the app sends the same deck once to
+`GEMINI_FALLBACK_MODEL` (we use `gemini-3.5-flash-lite`) with `GEMINI_FALLBACK_THINKING_LEVEL`
+(we use `high`). It does not switch after a timeout or a rejected API key. The problem list
+shows "Found with …", so students can see when the backup was used, and running the deck again
+later (once the main model is available) gives the main-model result. The backup is faster but
+less accurate, so it is for availability, not the default. Leaving `GEMINI_FALLBACK_MODEL` empty
+turns it off. See "Which model" below for the measured difference.
 
 | File | What it does |
 |---|---|
@@ -351,9 +360,17 @@ if `GEMINI_MODEL` itself is a lite model.
 pytest
 ```
 
-Runs offline tests for the quote check, the PDF helpers, the Gemini schema, PDF pieces, public
-ids and the upload size limit. Nothing connects to Gemini or TiDB, but `test_deployment.py`
-imports the app, so a `.env` (or the same environment variables) must exist.
+Runs 49 offline tests for the quote check, the PDF helpers, the Gemini schema and options (thinking
+level, backup model), PDF pieces, public ids and the upload size limit. Nothing connects to Gemini
+or TiDB, but some tests import the app, so `GEMINI_API_KEY`, `GEMINI_MODEL` and the `TIDB_*`
+variables (`TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE`) must exist,
+in `.env` or as environment variables. Dummy values are fine; `TIDB_PORT` must be a number.
+
+## AI assistance
+
+- **Google Gemini** runs inside the product: it reads the uploaded PDF and returns the example problems and solution steps as structured JSON.
+- **Claude Code (Anthropic)** assisted the implementation of the team's planned milestones; the team reviewed, ran and tested the code.
+- **Claude (Anthropic)** helped draft the competition proposal.
 
 ## Decisions worth explaining
 
@@ -364,7 +381,7 @@ imports the app, so a `.env` (or the same environment variables) must exist.
   check uses, and use PDF page numbers rather than slide numbers printed on the slides.
 - **Structured output:** the Pydantic class `ExtractionResult` in `app/schemas.py` is turned into
   the JSON schema Gemini must follow, and the same class parses the answer.
-- **`store=False`:** the student's slides are not kept on Google's servers after the call.
+- **`store=False`:** requests ask Gemini not to store the interaction; the Gemini API free-tier data terms still apply.
 - **Plain `def` endpoints:** PyMuPDF, PyMySQL and Gemini are blocking libraries; FastAPI runs
   plain `def` endpoints in a thread pool, so the code stays simple.
 - **Known limitation:** slides whose formulas are pictures have no text for PyMuPDF to read, so
