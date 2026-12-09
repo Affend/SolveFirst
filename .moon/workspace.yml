@@ -1,0 +1,8 @@
+# Backend (FastAPI) lives at the repo root; the React app lives in frontend/.
+projects:
+  backend: '.'
+  frontend: 'frontend'
+
+vcs:
+  client: 'git'
+  defaultBranch: 'main'

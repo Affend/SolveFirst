@@ -1,0 +1,10 @@
+# Bun installs packages and runs the frontend tasks. Node stays pinned (same version as
+# NODE_VERSION in render.yaml) because Vite and TypeScript tools run on it.
+javascript:
+  packageManager: 'bun'
+
+bun:
+  version: '1.4.3'
+
+node:
+  version: '24.16.0'

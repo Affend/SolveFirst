@@ -1,0 +1,46 @@
+# Backend: FastAPI app in app/, tests in tests/.
+# Python is not managed by moon. Tasks use ./.venv when it exists (create it with `moon run backend:install`), otherwise `python` from PATH (e.g. conda).
+id: 'backend'
+language: 'python'
+layer: 'application'
+stack: 'backend'
+
+fileGroups:
+  sources:
+    - 'app/**/*'
+  tests:
+    - 'tests/**/*'
+    - 'pytest.ini'
+
+tasks:
+  dev:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --reload --port 8000'
+    toolchains: 'system'
+    preset: 'server'
+
+  start:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --host 0.0.0.0 --port 8000'
+    toolchains: 'system'
+    preset: 'server'
+
+  install:
+    script: >-
+      if command -v uv >/dev/null; then
+      uv venv --allow-existing .venv && uv pip install --python .venv/bin/python -r requirements.txt;
+      else
+      python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt;
+      fi
+    toolchains: 'system'
+    inputs:
+      - 'requirements.txt'
+    options:
+      cache: false
+      runInCI: false
+
+  test:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m pytest'
+    toolchains: 'system'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'requirements.txt'

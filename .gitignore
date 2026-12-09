@@ -9,3 +9,7 @@ uploads/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# moon
+.moon/cache
+.moon/docs

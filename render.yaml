@@ -48,7 +48,8 @@ services:
   - type: web
     name: solvefirst-web
     runtime: static
-    buildCommand: cd frontend && npm ci && npm run build
+    # Bun comes from npm so the build only needs the Node image Render already provides.
+    buildCommand: cd frontend && npx --yes bun@1.4.3 install --frozen-lockfile && npx --yes bun@1.4.3 run build
     staticPublishPath: frontend/dist
     routes:
       # Send every address (e.g. /documents/abc) to the app, so refreshing a page works.

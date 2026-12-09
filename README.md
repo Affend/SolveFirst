@@ -149,10 +149,12 @@ The tables are created automatically the first time the server starts. Then open
 
 You need **two terminals**: one for the backend, one for the web app.
 
-1. Install Node.js LTS once (skip if `node --version` already works):
+1. Install Bun once (skip if `bun --version` already works). Vite also needs Node.js, so keep
+   Node LTS installed:
 
    ```powershell
    winget install OpenJS.NodeJS.LTS
+   powershell -c "irm bun.sh/install.ps1 | iex"
    ```
 
 2. **Terminal 1, the backend**, from the project folder:
@@ -166,11 +168,11 @@ You need **two terminals**: one for the backend, one for the web app.
 
    ```powershell
    cd frontend
-   npm install
-   npm run dev
+   bun install
+   bun run dev
    ```
 
-   `npm install` is needed only the first time, and after someone changes `frontend/package.json`.
+   `bun install` is needed only the first time, and after someone changes `frontend/package.json`.
 
 4. Open <http://localhost:5173> in your browser.
 
@@ -196,7 +198,28 @@ You need **two terminals**: one for the backend, one for the web app.
   example `FRONTEND_ORIGINS=http://localhost:5173,http://localhost:3000`.
 - If the backend is not at `http://127.0.0.1:8000`, copy `frontend/.env.example` to
   `frontend/.env.local` and change `VITE_API_URL`.
-- Check the frontend code with `npm run build` (includes the TypeScript check) and `npm run lint`.
+- Check the frontend code with `bun run build` (includes the TypeScript check) and `bun run lint`.
+
+## Task runner (moon)
+
+[moon](https://moonrepo.dev/docs/install) runs tasks for both parts from the repo root. Two
+projects: `backend` (the repo root, FastAPI) and `frontend` (`frontend/`, React). moon installs
+Bun 1.4.3 and Node 24.16.0 for the frontend by itself (Node is the same version as `render.yaml`). It does **not** manage
+Python: backend tasks use `./.venv` when it exists (`moon run backend:install` creates it), and
+otherwise `python` from your PATH (for example the Miniforge `solvefirst` environment).
+
+```
+moon run backend:install    # creates .venv and installs requirements.txt
+moon run backend:dev        # uvicorn with --reload on port 8000
+moon run backend:test       # pytest
+moon run frontend:dev       # Vite on port 5173 (run `bun install` in frontend/ once)
+moon run frontend:lint
+moon run frontend:build     # tsc + vite build, cached
+moon run :test              # a task name with ":" runs it in every project that has it
+```
+
+`moon run :dev` starts nothing useful on its own for a first run: run `backend:dev` and
+`frontend:dev` in two terminals (or `moon run backend:dev frontend:dev`).
 
 ## Demo samples
 
