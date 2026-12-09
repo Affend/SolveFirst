@@ -23,6 +23,7 @@ GET  /documents/{id}/problems         read the stored problems and steps back fr
 GET  /documents/{id}/pages/{n}/image  one PDF page as a PNG image (shown beside each step)
 GET  /samples                         the demo samples (stored results, no AI call)
 GET  /health                          "is the server up?" for the hosting platform
+GET  /me                              the signed-in user, read from the Supabase access token
 ```
 
 `{id}` is a document's random public id (22 characters, e.g. `wuMCj3RFl3zoaQVjrnPqSg`), not a
@@ -139,7 +140,7 @@ turns it off. See "Which model" below for the measured difference.
 From this folder, with the `solvefirst` environment active:
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reload-include .env
 ```
 
 The tables are created automatically the first time the server starts. Then open
@@ -161,7 +162,7 @@ You need **two terminals**: one for the backend, one for the web app.
 
    ```powershell
    conda activate solvefirst
-   uvicorn app.main:app --reload
+   uvicorn app.main:app --reload --reload-include .env
    ```
 
 3. **Terminal 2, the web app**, from the project folder:
@@ -200,6 +201,36 @@ You need **two terminals**: one for the backend, one for the web app.
   `frontend/.env.local` and change `VITE_API_URL`.
 - Check the frontend code with `bun run build` (includes the TypeScript check) and `bun run lint`.
 
+## Sign in with Google (Supabase)
+
+Students can sign in with Google, or continue as a guest. Supabase handles only the accounts.
+Slides, problems and steps stay in TiDB.
+
+How the backend knows the user:
+1. The web app signs in through Supabase (`signInWithOAuth`, PKCE). Google sends the browser
+   back to `/auth/callback`, and the Supabase client stores the session in the browser.
+2. Every API call sends `Authorization: Bearer <access token>` (see `frontend/src/api.ts`).
+   Guests send no header.
+3. The backend checks the token in `app/auth.py` with the project's public keys from
+   `SUPABASE_URL/auth/v1/.well-known/jwks.json`. It makes no Supabase call per request.
+4. An endpoint gets the user with `Depends(optional_user)` (a guest is `None`) or
+   `Depends(require_user)` (a guest gets 401). A bad or expired token always gets 401.
+5. `POST /documents` stores the uploader's Supabase user id in `documents.uploaded_by`.
+   `GET /me` returns the user that the backend reads from the token.
+
+Set it up:
+1. In Supabase: **Authentication → Sign In / Providers → Google**. Turn it on and paste the
+   Google OAuth client id and secret. In Google Cloud, add the callback URL that Supabase shows
+   as an authorized redirect URI.
+2. In Supabase: **Authentication → URL Configuration**. Add `http://localhost:5173/auth/callback`
+   and the deployed web app's `/auth/callback` address to **Redirect URLs**.
+3. Backend `.env`: `SUPABASE_URL=https://<project ref>.supabase.co`. Add `SUPABASE_JWT_SECRET`
+   only if the project still signs tokens with the legacy HS256 secret.
+4. `frontend/.env.local`: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+
+Without these values the app still runs. The Google button is then disabled, and guests work as
+before.
+
 ## Task runner (moon)
 
 [moon](https://moonrepo.dev/docs/install) runs tasks for both parts from the repo root. Two
@@ -210,7 +241,7 @@ otherwise `python` from your PATH (for example the Miniforge `solvefirst` enviro
 
 ```
 moon run backend:install    # creates .venv and installs requirements.txt
-moon run backend:dev        # uvicorn with --reload on port 8000
+moon run backend:dev        # uvicorn on port 8000, restarts on .py and .env changes
 moon run backend:test       # pytest
 moon run frontend:dev       # Vite on port 5173 (run `bun install` in frontend/ once)
 moon run frontend:lint
@@ -278,6 +309,8 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
    | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | as in your `.env` |
    | `FRONTEND_ORIGINS` | api | the web app's address, e.g. `https://solvefirst-web.onrender.com` |
    | `VITE_API_URL` | web | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
+   | `SUPABASE_URL` | api | the Supabase project address, e.g. `https://abcd1234.supabase.co` |
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | web | the same address, and the publishable key |
 
    `TIDB_CA_PATH` is not needed: the backend uses `certifi`. `MAX_UPLOAD_MB` is set to 20.
    `GEMINI_THINKING_LEVEL` is optional: add it in the **Environment** tab only when

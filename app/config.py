@@ -71,6 +71,9 @@ class Settings:
     max_upload_mb: int
     upload_dir: Path
     frontend_origins: tuple[str, ...]  # web addresses allowed to call this API from a browser
+    # Sign-in with Supabase. None = sign-in is off: guests still work, tokens get 503.
+    supabase_url: str | None  # e.g. https://abcd1234.supabase.co
+    supabase_jwt_secret: str | None  # only for projects that still sign tokens with HS256
 
 
 settings = Settings(
@@ -98,4 +101,6 @@ settings = Settings(
         for origin in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
         if origin.strip()
     ),
+    supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/") or None,
+    supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip() or None,
 )

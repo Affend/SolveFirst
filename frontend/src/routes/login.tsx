@@ -1,11 +1,29 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, BookOpen, Layers } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Layers, LogOut } from "lucide-react";
+import { signInWithGoogle, signOut, supabase } from "../supabase";
+import { displayName, useAuth } from "../useAuth";
 import "../login.css";
 
-/** The sign-in screen. Accounts are not built yet, so only the guest path works. */
+/** The sign-in screen: Google through Supabase, or continue as a guest. */
 export const Route = createFileRoute("/login")({ component: LoginPage });
 
 function LoginPage() {
+  const { user, loading } = useAuth();
+  const [redirecting, setRedirecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function startGoogleSignIn() {
+    setError(null);
+    setRedirecting(true);
+    try {
+      await signInWithGoogle(); // the browser leaves for Google when this works
+    } catch {
+      setError("Could not start the sign-in with Google. Try again.");
+      setRedirecting(false);
+    }
+  }
+
   return (
     <div className="signin">
       <aside className="si-brand">
@@ -33,25 +51,48 @@ function LoginPage() {
           <span>Back to SolveFirst</span>
         </Link>
         <div className="si-centered">
-          <div className="si-form">
-            <div className="si-heading">
-              <h1>Sign in to SolveFirst</h1>
-              <p>Use your Google account to sign in.</p>
+          {user ? (
+            <div className="si-form">
+              <div className="si-heading">
+                <h1>Welcome back, {displayName(user)}</h1>
+                <p>You are signed in as {user.email}.</p>
+              </div>
+              <Link to="/upload" className="si-primary">
+                <span>Continue to SolveFirst</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+              <button type="button" className="si-guest" onClick={() => void signOut()}>
+                <LogOut size={14} aria-hidden="true" />
+                <span>Sign out</span>
+              </button>
             </div>
-            <button
-              type="button"
-              className="si-google"
-              disabled
-              title="Accounts are not available yet. Continue as a guest."
-            >
-              <GoogleMark size={19} />
-              <span>Continue with Google</span>
-            </button>
-            <Link to="/upload" className="si-guest">
-              <span>Continue as a guest</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
+          ) : (
+            <div className="si-form">
+              <div className="si-heading">
+                <h1>Sign in to SolveFirst</h1>
+                <p>Use your Google account to sign in.</p>
+              </div>
+              <button
+                type="button"
+                className="si-google"
+                onClick={startGoogleSignIn}
+                disabled={supabase === null || loading || redirecting}
+                title={supabase === null ? "Sign-in is not set up yet. Continue as a guest." : undefined}
+              >
+                <GoogleMark size={19} />
+                <span>{redirecting ? "Opening Google…" : "Continue with Google"}</span>
+              </button>
+              {error && (
+                <p className="si-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <Link to="/upload" className="si-guest">
+                <span>Continue as a guest</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          )}
         </div>
       </main>
     </div>

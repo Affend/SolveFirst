@@ -34,6 +34,9 @@ services:
       # The web app's address, e.g. https://solvefirst-web.onrender.com (allowed by CORS).
       - key: FRONTEND_ORIGINS
         sync: false
+      # The Supabase project address, e.g. https://abcd1234.supabase.co (checks sign-in tokens).
+      - key: SUPABASE_URL
+        sync: false
       # TIDB_CA_PATH is left out on purpose: the backend then uses certifi's certificates.
       # GEMINI_THINKING_LEVEL is optional: add it (e.g. "high") in the Environment tab only if
       # GEMINI_MODEL is set to a lite model.
@@ -61,4 +64,9 @@ services:
         value: 24.16.0
       # The backend's address, e.g. https://solvefirst-api.onrender.com (used at build time).
       - key: VITE_API_URL
+        sync: false
+      # Supabase sign-in, used at build time. The publishable key is safe in the browser.
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false

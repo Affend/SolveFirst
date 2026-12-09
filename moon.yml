@@ -14,7 +14,8 @@ fileGroups:
 
 tasks:
   dev:
-    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --reload --port 8000'
+    # Restarts on changes to any .py file and to .env (settings are read once at startup).
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --reload --reload-include .env --port 8000'
     toolchains: 'system'
     preset: 'server'
 

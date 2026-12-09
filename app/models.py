@@ -44,6 +44,8 @@ class Document(Base):
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # "uploaded" or "processed"
     message: Mapped[str | None] = mapped_column(String(500))
     model_name: Mapped[str | None] = mapped_column(String(100))  # which Gemini model made the result
+    # Supabase user id of whoever uploaded the file first. None = a guest upload, or older.
+    uploaded_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     processed_at: Mapped[datetime | None]
 
@@ -130,6 +132,7 @@ NEW_COLUMNS = [
     ("steps", "result", "TEXT NULL"),
     ("documents", "is_sample", "BOOLEAN NOT NULL DEFAULT FALSE"),  # Milestone 3: demo samples
     ("documents", "public_id", "VARCHAR(32) NULL"),  # Milestone 3: unguessable web id
+    ("documents", "uploaded_by", "VARCHAR(36) NULL"),  # sign-in: Supabase user id of the uploader
 ]
 
 

@@ -1,5 +1,6 @@
 // Every call to the SolveFirst backend lives here. The frontend never talks to Gemini or TiDB.
 
+import { getAccessToken } from "./supabase";
 import type { ProblemsResult, SampleDeck, UploadResult } from "./types";
 
 // Where the FastAPI backend runs. To change it, put VITE_API_URL=... in frontend/.env.local
@@ -21,10 +22,15 @@ export function toApiError(error: unknown): ApiError {
   return new ApiError("Something went wrong. Please try again.", null);
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  // A signed-in user's access token tells the backend who sent the request. Guests send none.
+  const headers = new Headers(options.headers);
+  const token = await getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, options);
+    response = await fetch(`${API_URL}${path}`, { ...options, headers });
   } catch {
     // fetch only throws when there is no answer at all: server stopped, wrong address, no network.
     throw new ApiError(

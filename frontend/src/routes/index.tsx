@@ -15,9 +15,11 @@ import {
   LogIn,
   Sparkles,
   Upload,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { getSamples } from "../api";
+import { displayName, useAuth } from "../useAuth";
 import type { SampleDeck } from "../types";
 import "../landing.css";
 
@@ -95,6 +97,7 @@ function LandingPage() {
 }
 
 function LandingHeader() {
+  const { user } = useAuth();
   return (
     <header className="lp-header">
       <Link to="/" className="lp-wordmark" aria-label="SolveFirst home">
@@ -113,8 +116,8 @@ function LandingHeader() {
           <span>GitHub</span>
         </a>
         <Link to="/login" className="lp-sign-in">
-          <LogIn size={15} aria-hidden="true" />
-          <span>Sign in</span>
+          {user ? <UserRound size={15} aria-hidden="true" /> : <LogIn size={15} aria-hidden="true" />}
+          <span>{user ? displayName(user) : "Sign in"}</span>
         </Link>
       </div>
     </header>

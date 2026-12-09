@@ -191,3 +191,11 @@ class UploadResponse(BaseModel):
     status: str
     already_uploaded: bool  # True when this exact file was uploaded before
     warning: str | None = None
+
+
+class MeOut(BaseModel):
+    """The signed-in user, as the backend sees them from their access token."""
+
+    id: str  # Supabase user id
+    email: str | None
+    name: str | None

@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
+from app.auth import CurrentUser, optional_user, require_user
 from app.config import PROJECT_ROOT, settings
 from app.database import Base, engine, get_db
 from app.gemini import GeminiError, extract_problems
@@ -36,7 +37,7 @@ from app.pdf_text import (
     render_page_png,
 )
 from app.quote_check import check_quote
-from app.schemas import ExtractionResult, ProblemOut, ProblemsResponse, SampleOut, UploadResponse
+from app.schemas import ExtractionResult, MeOut, ProblemOut, ProblemsResponse, SampleOut, UploadResponse
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("solvefirst")
@@ -220,6 +221,12 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/me", response_model=MeOut, tags=["account"])
+def read_me(user: CurrentUser = Depends(require_user)):
+    """The signed-in user, read from the access token in the Authorization header."""
+    return MeOut(id=user.id, email=user.email, name=user.name)
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
     """The demo samples: decks processed earlier whose stored results open without an AI call.
@@ -247,8 +254,11 @@ def list_samples(db: Session = Depends(get_db)):
 
 @app.post("/documents", response_model=UploadResponse, tags=["documents"])
 def upload_document(file: UploadFile = File(..., description="A lecture slide deck as a PDF"),
-                    db: Session = Depends(get_db)):
-    """Upload a PDF and store it, together with its per-page text, in TiDB."""
+                    db: Session = Depends(get_db),
+                    user: CurrentUser | None = Depends(optional_user)):
+    """Upload a PDF and store it, together with its per-page text, in TiDB.
+
+    Guests may upload. For a signed-in user, the document records who uploaded it."""
     filename = file.filename or "slides.pdf"
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Only PDF files are supported.")
@@ -288,12 +298,15 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         file_sha256=sha256,
         page_count=len(page_texts),
         status="uploaded",
+        uploaded_by=user.id if user else None,
     )
     document.pages = [Page(page_number=number, text=text) for number, text in enumerate(page_texts, start=1)]
     document.files = file_rows(pdf_bytes)  # the PDF itself, in 2 MB pieces
     db.add(document)
     db.commit()  # document, pages and PDF are saved together, or not at all
-    logger.info("Document %s uploaded: %s pages.", document.id, document.page_count)
+    logger.info(
+        "Document %s uploaded by %s: %s pages.", document.id, user.id if user else "a guest", document.page_count
+    )
     return upload_response(document, already_uploaded=False)
 
 
@@ -306,6 +319,7 @@ def process_document(
         "(for example with a newer GEMINI_MODEL). Replaces the stored result and uses Gemini quota.",
     ),
     db: Session = Depends(get_db),
+    user: CurrentUser | None = Depends(optional_user),
 ):
     """Find the example problems in the slides with Gemini. Runs Gemini only once per document,
     unless force=true."""
@@ -343,8 +357,9 @@ def process_document(
         verified = sum(s.quote_verified for p in problems for s in p.steps)
         ai_derived = sum(s.ai_derived for p in problems for s in p.steps)
         logger.info(
-            "Document %s processed with %s: %s problems, %s steps, %s quotes verified, %s AI-derived.",
-            document.id, model_used, len(problems), step_count, verified, ai_derived,
+            "Document %s processed for %s with %s: %s problems, %s steps, %s quotes verified, %s AI-derived.",
+            document.id, user.id if user else "a guest", model_used, len(problems), step_count, verified,
+            ai_derived,
         )
         return problems_response(document, cached=False)
 

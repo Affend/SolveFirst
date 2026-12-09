@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as UploadRouteImport } from './routes/upload'
+import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as DocumentsDocumentIdIndexRouteImport } from './routes/documents/$documentId/index'
 import { Route as DocumentsDocumentIdProblemsProblemIdRouteImport } from './routes/documents/$documentId/problems/$problemId'
 
@@ -28,6 +29,11 @@ const LoginRoute = LoginRouteImport.update({
 const UploadRoute = UploadRouteImport.update({
   id: '/upload',
   path: '/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocumentsDocumentIdIndexRoute =
@@ -47,6 +53,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
 }
@@ -54,6 +61,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
 }
@@ -62,6 +70,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
 }
@@ -71,6 +80,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/upload'
+    | '/auth/callback'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
   fileRoutesByTo: FileRoutesByTo
@@ -78,6 +88,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/upload'
+    | '/auth/callback'
     | '/documents/$documentId'
     | '/documents/$documentId/problems/$problemId'
   id:
@@ -85,6 +96,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/upload'
+    | '/auth/callback'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
   fileRoutesById: FileRoutesById
@@ -93,6 +105,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
   UploadRoute: typeof UploadRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
   DocumentsDocumentIdIndexRoute: typeof DocumentsDocumentIdIndexRoute
   DocumentsDocumentIdProblemsProblemIdRoute: typeof DocumentsDocumentIdProblemsProblemIdRoute
 }
@@ -120,6 +133,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UploadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/documents/$documentId/': {
       id: '/documents/$documentId/'
       path: '/documents/$documentId'
@@ -141,6 +161,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
   UploadRoute: UploadRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
   DocumentsDocumentIdIndexRoute: DocumentsDocumentIdIndexRoute,
   DocumentsDocumentIdProblemsProblemIdRoute:
     DocumentsDocumentIdProblemsProblemIdRoute,
