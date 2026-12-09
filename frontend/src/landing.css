@@ -156,7 +156,7 @@ html:has(.landing) {
   border-color: var(--lp-border-strong);
 }
 
-.lp-sign-in {
+.landing .lp-sign-in {
   gap: 7px;
   padding: 9px 14px;
   border: 1px solid #573e86;
@@ -169,9 +169,8 @@ html:has(.landing) {
   color: #c6aeff;
 }
 
-.lp-sign-in:disabled {
-  cursor: not-allowed;
-  opacity: 0.8;
+.lp-sign-in:hover {
+  border-color: #7255b4;
 }
 
 /* ---------- Hero ---------- */

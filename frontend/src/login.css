@@ -1,0 +1,220 @@
+/* Sign-in screen. Every rule is under .signin so the other screens keep their own theme.
+   Mobile first: the brand panel hides on phones and tablets, and shows from 900px. */
+
+.signin {
+  --si-bg: #0f0d19;
+  --si-border: #352946;
+  --si-text: #f5f3fb;
+  --si-muted: #a7a4bc;
+  --si-accent: #baa4ff;
+
+  position: relative;
+  z-index: 0;
+  display: flex;
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--si-bg);
+  color: var(--si-text);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.signin :is(h1, h2, p) {
+  margin: 0;
+  text-transform: none;
+}
+
+.signin a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---------- Brand panel ---------- */
+
+.si-brand {
+  display: none;
+  flex: 0 0 min(398px, 36.5%);
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding: 38px 36px;
+  background: linear-gradient(225deg, #251a3d 0%, #14101f 100%);
+  border-right: 1px solid var(--si-border);
+}
+
+.si-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+}
+
+.si-brand-tile {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #7e54e4;
+  color: var(--si-text);
+}
+
+.si-product-name {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.033em;
+}
+
+.si-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.si-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid #4a356b;
+  border-radius: 20px;
+  background: #2e2146;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--si-accent);
+}
+
+.si-headline {
+  font-size: 39px;
+  font-weight: 700;
+  line-height: 1.11;
+  letter-spacing: -0.044em;
+  color: var(--si-text);
+}
+
+.si-description {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--si-muted);
+}
+
+.si-credit {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--si-muted);
+}
+
+/* ---------- Form panel ---------- */
+
+.si-form-panel {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px 20px 32px;
+}
+
+.signin .si-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--si-muted);
+}
+
+.signin .si-back:hover {
+  color: var(--si-text);
+}
+
+.si-centered {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.si-form {
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+  width: 100%;
+  max-width: 382px;
+}
+
+.si-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.si-heading h1 {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.036em;
+}
+
+.si-heading p {
+  font-size: 14px;
+  color: var(--si-muted);
+}
+
+.si-google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  border: 1px solid #dadce0;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f1f1f;
+}
+
+.si-google:disabled {
+  cursor: not-allowed;
+  opacity: 0.9;
+}
+
+.signin .si-guest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-top: 13px;
+  border-top: 1px solid #2a2439;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--si-muted);
+}
+
+.signin .si-guest:hover {
+  color: var(--si-text);
+}
+
+.signin :is(a, button):focus-visible {
+  outline: 2px solid var(--si-accent);
+  outline-offset: 3px;
+}
+
+@media (min-width: 900px) {
+  .si-brand {
+    display: flex;
+  }
+
+  .si-form-panel {
+    padding: 32px 55px 42px;
+  }
+}

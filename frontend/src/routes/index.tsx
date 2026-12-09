@@ -112,15 +112,10 @@ function LandingHeader() {
           <GitHubMark size={16} />
           <span>GitHub</span>
         </a>
-        <button
-          type="button"
-          className="lp-sign-in"
-          disabled
-          title="Accounts are not available yet. Continue as a guest."
-        >
+        <Link to="/login" className="lp-sign-in">
           <LogIn size={15} aria-hidden="true" />
           <span>Sign in</span>
-        </button>
+        </Link>
       </div>
     </header>
   );

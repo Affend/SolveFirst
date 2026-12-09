@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as DocumentsDocumentIdIndexRouteImport } from './routes/documents/$documentId/index'
 import { Route as DocumentsDocumentIdProblemsProblemIdRouteImport } from './routes/documents/$documentId/problems/$problemId'
@@ -17,6 +18,11 @@ import { Route as DocumentsDocumentIdProblemsProblemIdRouteImport } from './rout
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UploadRoute = UploadRouteImport.update({
@@ -39,12 +45,14 @@ const DocumentsDocumentIdProblemsProblemIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
   '/documents/$documentId': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -52,6 +60,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/upload': typeof UploadRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -60,18 +69,21 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/login'
     | '/upload'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/login'
     | '/upload'
     | '/documents/$documentId'
     | '/documents/$documentId/problems/$problemId'
   id:
     | '__root__'
     | '/'
+    | '/login'
     | '/upload'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
@@ -79,6 +91,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LoginRoute: typeof LoginRoute
   UploadRoute: typeof UploadRoute
   DocumentsDocumentIdIndexRoute: typeof DocumentsDocumentIdIndexRoute
   DocumentsDocumentIdProblemsProblemIdRoute: typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -91,6 +104,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/upload': {
@@ -119,6 +139,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LoginRoute: LoginRoute,
   UploadRoute: UploadRoute,
   DocumentsDocumentIdIndexRoute: DocumentsDocumentIdIndexRoute,
   DocumentsDocumentIdProblemsProblemIdRoute:
