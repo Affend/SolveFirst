@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { getSamples, processDocument, toApiError, uploadDocument } from "../api";
 import { ErrorBox } from "../components/ErrorBox";
 import { Layout } from "../components/Layout";
@@ -17,7 +17,9 @@ type Stage =
   // documentId is set when the upload worked but processing failed, so "Try again" skips the upload.
   | { name: "error"; message: string; documentId: string | null };
 
-export function UploadPage() {
+export const Route = createFileRoute("/upload")({ component: UploadPage });
+
+function UploadPage() {
   const [stage, setStage] = useState<Stage>({ name: "idle" });
   const [file, setFile] = useState<File | null>(null); // the last chosen PDF, kept for "Try again"
   const [isDragging, setIsDragging] = useState(false);
@@ -158,7 +160,7 @@ export function UploadPage() {
               <button
                 type="button"
                 className="button button-primary"
-                onClick={() => navigate(`/documents/${stage.documentId}`)}
+                onClick={() => navigate({ to: "/documents/$documentId", params: { documentId: stage.documentId } })}
               >
                 See the problems
               </button>
@@ -196,7 +198,11 @@ export function UploadPage() {
           <ul className="sample-list">
             {samples.map((sample) => (
               <li key={sample.document_id}>
-                <Link className="problem-card sample-card" to={`/documents/${sample.document_id}`}>
+                <Link
+                  className="problem-card sample-card"
+                  to="/documents/$documentId"
+                  params={{ documentId: sample.document_id }}
+                >
                   <span className="problem-title">{sample.filename}</span>
                   <span className="problem-meta">
                     <span>{plural(sample.problem_count, "example problem")}</span>

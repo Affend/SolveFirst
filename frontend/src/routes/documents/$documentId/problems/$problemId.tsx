@@ -1,21 +1,25 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
-import { ErrorBox } from "../components/ErrorBox";
-import { Layout } from "../components/Layout";
-import { MathBlock, RichText } from "../components/Math";
-import { SampleBadge } from "../components/SampleBadge";
-import { PhoneQuestionSlide, PhoneStepSlide, SlidePanel, type ShownStep } from "../components/SlidePanel";
-import { aiStepSource, formulasUsed, problemPage } from "../format";
-import { useProblems } from "../useProblems";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ErrorBox } from "../../../../components/ErrorBox";
+import { Layout } from "../../../../components/Layout";
+import { MathBlock, RichText } from "../../../../components/Math";
+import { SampleBadge } from "../../../../components/SampleBadge";
+import { PhoneQuestionSlide, PhoneStepSlide, SlidePanel, type ShownStep } from "../../../../components/SlidePanel";
+import { aiStepSource, formulasUsed, problemPage } from "../../../../format";
+import { useProblems } from "../../../../useProblems";
 
 // Shown on hover over "Page reference not auto-verified".
 const UNVERIFIED_HELP =
   "SolveFirst couldn't find this step's quote in the page's text, for example because the " +
   "formula on the slide is an image. Check the slide to confirm.";
 
-export function SolutionPage() {
-  const params = useParams();
-  const documentId = params.documentId ?? "";
+export const Route = createFileRoute("/documents/$documentId/problems/$problemId")({
+  component: SolutionPage,
+});
+
+function SolutionPage() {
+  const params = Route.useParams();
+  const { documentId } = params;
   const problemId = Number(params.problemId);
   const { state, retry } = useProblems(documentId);
   // The step whose slide is shown: under the question's slide on a laptop, under the step
@@ -30,7 +34,7 @@ export function SolutionPage() {
   }, [problemId]);
 
   const backLink = (
-    <Link to={`/documents/${documentId}`} className="back-link">
+    <Link to="/documents/$documentId" params={{ documentId }} className="back-link">
       ← All problems
     </Link>
   );

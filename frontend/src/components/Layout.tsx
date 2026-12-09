@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link } from "@tanstack/react-router";
 
 interface LayoutProps {
   children: ReactNode;

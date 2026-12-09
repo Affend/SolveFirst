@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Activity,
   ArrowDown,
@@ -67,7 +67,9 @@ const PREVIEW_SECTIONS = [
 ];
 
 /** The public front page: what SolveFirst does, a preview, and the stored sample decks. */
-export function LandingPage() {
+export const Route = createFileRoute("/")({ component: LandingPage });
+
+function LandingPage() {
   const [samples, setSamples] = useState<SampleDeck[]>([]);
 
   // If the server can't be reached, the cards still show and point to the upload page.
@@ -284,22 +286,34 @@ function SampleDecks({ samples }: { samples: SampleDeck[] }) {
       <ul className="lp-sample-row">
         {SAMPLE_CARDS.map(({ match, subject, icon: Icon, title }) => {
           const deck = samples.find((sample) => match.test(sample.filename));
+          const content = (
+            <>
+              <span className="lp-sample-category">
+                <Icon size={17} aria-hidden="true" />
+                <span className="lp-mono-label">{subject}</span>
+              </span>
+              <span className="lp-sample-title">{title}</span>
+              <span className="lp-sample-action">
+                <span>View sample</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </span>
+            </>
+          );
           return (
             <li key={title}>
-              <Link
-                className="lp-sample-card"
-                to={deck ? `/documents/${deck.document_id}` : "/upload"}
-              >
-                <span className="lp-sample-category">
-                  <Icon size={17} aria-hidden="true" />
-                  <span className="lp-mono-label">{subject}</span>
-                </span>
-                <span className="lp-sample-title">{title}</span>
-                <span className="lp-sample-action">
-                  <span>View sample</span>
-                  <ArrowUpRight size={16} aria-hidden="true" />
-                </span>
-              </Link>
+              {deck ? (
+                <Link
+                  className="lp-sample-card"
+                  to="/documents/$documentId"
+                  params={{ documentId: deck.document_id }}
+                >
+                  {content}
+                </Link>
+              ) : (
+                <Link className="lp-sample-card" to="/upload">
+                  {content}
+                </Link>
+              )}
             </li>
           );
         })}

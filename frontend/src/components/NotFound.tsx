@@ -1,7 +1,7 @@
-import { Link } from "react-router";
-import { Layout } from "../components/Layout";
+import { Link } from "@tanstack/react-router";
+import { Layout } from "./Layout";
 
-export function NotFoundPage() {
+export function NotFound() {
   return (
     <Layout>
       <div className="notice">

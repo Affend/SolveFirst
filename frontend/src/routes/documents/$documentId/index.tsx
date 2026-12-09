@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { processDocument, toApiError } from "../api";
-import { ErrorBox } from "../components/ErrorBox";
-import { Layout } from "../components/Layout";
-import { SampleBadge } from "../components/SampleBadge";
-import { ElapsedTime, StatusCard } from "../components/StatusCard";
-import { countAiDerived, plural, problemPage } from "../format";
-import { useProblems } from "../useProblems";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { processDocument, toApiError } from "../../../api";
+import { ErrorBox } from "../../../components/ErrorBox";
+import { Layout } from "../../../components/Layout";
+import { SampleBadge } from "../../../components/SampleBadge";
+import { ElapsedTime, StatusCard } from "../../../components/StatusCard";
+import { countAiDerived, plural, problemPage } from "../../../format";
+import { useProblems } from "../../../useProblems";
 
 // "Find problems again": idle, running (with a timer), or failed with a message.
 type RerunState =
@@ -14,8 +14,10 @@ type RerunState =
   | { status: "running"; startedAt: number }
   | { status: "error"; message: string };
 
-export function ProblemListPage() {
-  const documentId = useParams().documentId ?? "";
+export const Route = createFileRoute("/documents/$documentId/")({ component: ProblemListPage });
+
+function ProblemListPage() {
+  const { documentId } = Route.useParams();
   const { state, retry } = useProblems(documentId);
   const [rerun, setRerun] = useState<RerunState>({ status: "idle" });
 
@@ -115,7 +117,8 @@ export function ProblemListPage() {
                   <li key={problem.id}>
                     <Link
                       className="problem-card"
-                      to={`/documents/${documentId}/problems/${problem.id}`}
+                      to="/documents/$documentId/problems/$problemId"
+                      params={{ documentId, problemId: String(problem.id) }}
                     >
                       <span className="eyebrow">Problem {problem.position}</span>
                       <span className="problem-title">{problem.title}</span>
