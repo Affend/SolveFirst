@@ -1,5 +1,23 @@
 # Agent rules for SolveFirst
 
+## Check frontend work in a browser
+
+Use the `ego-browser` skill to check each frontend change before you report that it is done.
+
+1. Make sure the dev server runs on `http://localhost:5173`. Reuse it if it already runs.
+2. Run `ego-browser skill` and follow the guide. In WSL, run `ego-browser.exe skill`.
+3. Open the changed page. Check it at a desktop width (1440 px) and a phone width (390 px).
+4. Look for broken layout, horizontal overflow, wrong colors, and missing fonts or icons.
+5. Test the main links and buttons that you changed.
+6. Run `bun run lint` and `bun run build` in `frontend/`. Both must pass.
+7. End the browser task with `task.finish({ keep: [] })`.
+
+Warning: The browser script does not keep a viewport size between runs. Set the size with
+`Emulation.setDeviceMetricsOverride` in the same script that takes the screenshot.
+
+Warning: In WSL, the browser runs on Windows. Write screenshots to a Windows path, for example
+`C:/Users/<name>/ego-shots/`. Read them from `/mnt/c/Users/<name>/ego-shots/`.
+
 ## Commit messages
 
 Use Conventional Commits 1.0.0.

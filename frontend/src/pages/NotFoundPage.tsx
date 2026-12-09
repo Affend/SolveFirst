@@ -6,7 +6,7 @@ export function NotFoundPage() {
     <Layout>
       <div className="notice">
         <p>This page doesn't exist.</p>
-        <Link to="/">Go to upload</Link>
+        <Link to="/upload">Go to upload</Link>
       </div>
     </Layout>
   );

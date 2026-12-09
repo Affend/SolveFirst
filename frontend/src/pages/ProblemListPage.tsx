@@ -55,12 +55,12 @@ export function ProblemListPage() {
           {status === 409 ? (
             <div className="notice">
               <p>This deck hasn't been processed yet. Upload it again to find its problems.</p>
-              <Link to="/">Go to upload</Link>
+              <Link to="/upload">Go to upload</Link>
             </div>
           ) : status === 404 || status === 422 ? (
             <div className="notice">
               <p>We couldn't find this slide deck.</p>
-              <Link to="/">Upload a deck</Link>
+              <Link to="/upload">Upload a deck</Link>
             </div>
           ) : (
             <ErrorBox message={message} onRetry={retry} />
@@ -99,7 +99,7 @@ export function ProblemListPage() {
         {data.problems.length === 0 ? (
           <div className="notice">
             <p>{data.message}</p>
-            <Link to="/">Upload another deck</Link>
+            <Link to="/upload">Upload another deck</Link>
           </div>
         ) : (
           <>
