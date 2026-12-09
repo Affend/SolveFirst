@@ -98,8 +98,17 @@ function LandingPage() {
 
 function LandingHeader() {
   const { user } = useAuth();
+  // Once the page leaves the top, the header turns to dark glass (.lp-header.is-scrolled).
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(window.scrollY > 8);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+
   return (
-    <header className="lp-header">
+    <header className={scrolled ? "lp-header is-scrolled" : "lp-header"}>
       <Link to="/" className="lp-wordmark" aria-label="SolveFirst home">
         <span className="lp-brand-tile">
           <Layers size={19} aria-hidden="true" />

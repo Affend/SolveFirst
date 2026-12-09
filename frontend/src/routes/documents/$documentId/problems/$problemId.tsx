@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useLenis } from "lenis/react";
 import { ErrorBox } from "../../../../components/ErrorBox";
 import { Layout } from "../../../../components/Layout";
 import { MathBlock, RichText } from "../../../../components/Math";
@@ -28,10 +29,13 @@ function SolutionPage() {
   // Hide folds the step's slide away; clicking a step's page button opens it again.
   const [stepSlideHidden, setStepSlideHidden] = useState(false);
 
-  // Start at the top when opening a problem (coming from a scrolled list).
+  // Start at the top when opening a problem (coming from a scrolled list). Through Lenis, so a
+  // smooth scroll still under way cannot pull the page back down.
+  const lenis = useLenis();
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [problemId]);
+    if (lenis) lenis.scrollTo(0, { immediate: true, force: true });
+    else window.scrollTo(0, 0);
+  }, [problemId, lenis]);
 
   const backLink = (
     <Link to="/documents/$documentId" params={{ documentId }} className="back-link">

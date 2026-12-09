@@ -28,7 +28,9 @@ export function SlidePanel({ documentId, questionPage, step, stepSlideHidden, on
   const showsTwo = stepOnOtherPage && !stepSlideHidden && questionPage !== null;
 
   return (
-    <aside className={showsTwo ? "slide-panel has-two" : "slide-panel"} aria-label="Slides">
+    // data-lenis-prevent: the column scrolls by itself when taller than the window, so the
+    // page's smooth scrolling leaves the wheel to it.
+    <aside className={showsTwo ? "slide-panel has-two" : "slide-panel"} aria-label="Slides" data-lenis-prevent>
       {questionPage !== null && (
         <SlideCard
           kind="question"

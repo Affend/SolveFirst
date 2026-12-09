@@ -57,15 +57,10 @@
   outline-offset: 3px;
 }
 
+/* Lenis smooths the anchor jumps (see __root.tsx) and stops this far above each section,
+   clear of the sticky header. No scroll-behavior: smooth here, it would fight Lenis. */
 html:has(.landing) {
-  scroll-behavior: smooth;
   scroll-padding-top: 88px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html:has(.landing) {
-    scroll-behavior: auto;
-  }
 }
 
 .landing .lp-mono-label {
@@ -87,6 +82,30 @@ html:has(.landing) {
   padding: 14px max(var(--lp-gutter), calc((100% - 1200px) / 2));
   background: var(--lp-bg-header);
   border-bottom: 1px solid var(--lp-border);
+  /* Stays on top while the page scrolls. */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    backdrop-filter 0.25s ease;
+}
+
+/* Scrolled away from the top: dark translucent glass, the page shows blurred through it. */
+.lp-header.is-scrolled {
+  background: rgba(12, 11, 21, 0.62);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-header {
+    transition: none;
+  }
 }
 
 .lp-wordmark {

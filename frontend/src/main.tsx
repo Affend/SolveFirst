@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { routeTree } from "./routeTree.gen";
 import "katex/dist/katex.min.css"; // fonts and layout for math rendered with KaTeX
+import "lenis/dist/lenis.css"; // base styles that smooth scrolling (Lenis) needs
 import "./styles.css";
 
 // The screens and their web addresses live in src/routes (file-based routing).
