@@ -22,6 +22,7 @@ import {
   monoLabelHead,
   rowButton,
   sectionHeading,
+  sectionTitle,
   secondaryButton,
 } from "../components/workspace-ui";
 import { plural } from "../format";
@@ -32,9 +33,9 @@ import { documentTitle, useMyDocuments } from "../useMyDocuments";
 // The table is two lines per row on phones (document, then status and button). From 720px it is
 // three columns, with the column headings above. The last column holds a button and a trash button.
 const TABLE_COLUMNS =
-  "grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 min-[720px]:grid-cols-[minmax(0,1fr)_185px_190px] min-[720px]:px-[18px]";
+  "grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 min-[720px]:grid-cols-[minmax(0,1fr)_185px_190px] min-[720px]:px-[18px] min-[1200px]:grid-cols-[minmax(0,1fr)_240px_230px] min-[1200px]:gap-5 min-[1200px]:px-6";
 const STATUS =
-  "inline-flex items-center gap-[5px] rounded-md px-2 py-[5px] text-[12px] leading-[1.2] font-semibold";
+  "inline-flex items-center gap-[5px] rounded-md px-2 py-[5px] text-[12px] leading-[1.2] font-semibold min-[900px]:px-2.5 min-[900px]:py-1.5 min-[900px]:text-[13px]";
 
 /** The signed-in user's uploaded decks, with a search box. Each processed deck opens its guide. */
 export const Route = createFileRoute("/study-guides")({ component: StudyGuidesPage });
@@ -116,24 +117,21 @@ function GuideLibrary() {
     : plural(documents.length, "guide");
 
   return (
-    <section className="flex flex-col gap-3.5" aria-labelledby="library-title">
+    <section className="flex flex-col gap-3.5 min-[900px]:gap-4" aria-labelledby="library-title">
       <div className="flex flex-col gap-3 min-[720px]:flex-row min-[720px]:items-center min-[720px]:justify-between">
         <div className={sectionHeading}>
-          <h2
-            id="library-title"
-            className="text-[20px] leading-[1.3] font-[650] tracking-[-0.015em] text-db-text"
-          >
+          <h2 id="library-title" className={sectionTitle}>
             Uploaded documents
           </h2>
-          <p className="text-[12px] text-db-muted" aria-live="polite">
+          <p className="text-[12px] text-db-muted min-[900px]:text-[13px]" aria-live="polite">
             {countLabel}
           </p>
         </div>
-        <label className="flex h-10 items-center gap-[9px] rounded-lg border border-db-border bg-db-surface px-3 text-db-muted focus-within:border-db-line-hover min-[720px]:flex-[0_0_300px]">
+        <label className="flex h-10 items-center gap-[9px] rounded-lg border border-db-border bg-db-surface px-3 text-db-muted focus-within:border-db-line-hover min-[720px]:flex-[0_0_300px] min-[900px]:h-11 min-[1200px]:flex-[0_0_380px]">
           <Search size={16} aria-hidden="true" />
           <span className="sr-only">Search study guides</span>
           <input
-            className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-db-text placeholder:text-db-muted placeholder:opacity-100 focus-visible:outline-none"
+            className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-db-text min-[900px]:text-[14px] placeholder:text-db-muted placeholder:opacity-100 focus-visible:outline-none"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -142,12 +140,12 @@ function GuideLibrary() {
         </label>
       </div>
       <div
-        className="overflow-hidden rounded-[11px] border border-db-border bg-db-surface"
+        className="overflow-hidden rounded-xl border border-db-border bg-db-surface"
         role="table"
         aria-labelledby="library-title"
       >
         {/* Phones: no column headings. Each row shows the document, then its status and button. */}
-        <div className={cn(TABLE_COLUMNS, "hidden h-10 items-center bg-[#1d172b] min-[720px]:grid")} role="row">
+        <div className={cn(TABLE_COLUMNS, "hidden h-10 items-center bg-[#1d172b] min-[720px]:grid min-[900px]:h-12")} role="row">
           <span className={monoLabelHead} role="columnheader">DOCUMENT</span>
           <span className={monoLabelHead} role="columnheader">STATUS</span>
           <span className={cn(monoLabelHead, "justify-self-end")} role="columnheader">STUDY GUIDE</span>
@@ -174,7 +172,7 @@ function GuideLibrary() {
 }
 
 // A small line under a status: how long processing took, or why it failed.
-const STATUS_NOTE = "text-[11px] leading-[1.35] text-db-muted";
+const STATUS_NOTE = "text-[11px] leading-[1.35] text-db-muted min-[900px]:text-[12px]";
 
 /** One uploaded deck. A deck processed in this tab also shows how long it took, or why it failed. */
 function GuideRow({
@@ -193,17 +191,21 @@ function GuideRow({
     <div
       className={cn(
         TABLE_COLUMNS,
-        "grid items-center border-t border-db-border py-3.5 nth-2:max-[719px]:border-t-0 min-[720px]:min-h-[76px] min-[720px]:py-0",
+        "grid items-center border-t border-db-border py-3.5 nth-2:max-[719px]:border-t-0 min-[720px]:min-h-[76px] min-[720px]:py-0 min-[900px]:min-h-[92px]",
       )}
       role="row"
     >
       <div className="col-span-2 flex min-w-0 items-center gap-3 min-[720px]:col-span-1" role="cell">
-        <span className={cn(iconTile, "size-9 rounded-lg")}>
-          <FileText size={17} aria-hidden="true" />
+        <span className={cn(iconTile, "size-9 rounded-lg min-[900px]:size-11")}>
+          <FileText size={18} aria-hidden="true" />
         </span>
         <span className="flex min-w-0 flex-col gap-1">
-          <span className="truncate text-[14px] leading-[1.3] font-semibold">{documentTitle(document.filename)}</span>
-          <span className="truncate text-[12px] leading-[1.3] text-db-muted">{document.filename}</span>
+          <span className="truncate text-[14px] leading-[1.3] font-semibold min-[900px]:text-[16px]">
+            {documentTitle(document.filename)}
+          </span>
+          <span className="truncate text-[12px] leading-[1.3] text-db-muted min-[900px]:text-[13px]">
+            {document.filename}
+          </span>
         </span>
       </div>
       {/* aria-live: a screen reader hears when the deck becomes ready or fails. */}
@@ -290,14 +292,14 @@ function GuideRow({
 function LibraryMessage({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
   return (
     <div
-      className="flex min-h-[88px] flex-wrap items-center gap-[13px] rounded-[10px] border border-db-border bg-db-surface px-[18px] py-4"
+      className="flex min-h-[88px] flex-wrap items-center gap-[13px] rounded-xl border border-db-border bg-db-surface px-[18px] py-4 min-[900px]:min-h-[120px] min-[900px]:gap-4 min-[900px]:px-6"
       role="status"
     >
-      <span className={cn(iconTile, "size-[38px] rounded-lg")}>
-        <FolderOpen size={18} aria-hidden="true" />
+      <span className={cn(iconTile, "size-[38px] rounded-lg min-[900px]:size-11")}>
+        <FolderOpen size={19} aria-hidden="true" />
       </span>
-      <div className="flex flex-[1_1_220px] flex-col gap-1 text-[13px] text-db-muted">
-        <p className="text-[14px] font-semibold text-db-text">{title}</p>
+      <div className="flex flex-[1_1_220px] flex-col gap-1 text-[13px] text-db-muted min-[900px]:text-[14px]">
+        <p className="text-[14px] font-semibold text-db-text min-[900px]:text-[16px]">{title}</p>
         <p>{detail}</p>
       </div>
       {action && <div className="ml-auto flex-none">{action}</div>}

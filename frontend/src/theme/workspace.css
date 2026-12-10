@@ -26,6 +26,8 @@
   /* Lenis glides to #my-study-guides and #sample-decks and stops this far above them. */
   html:has([data-workspace]) {
     scroll-padding-top: 24px;
+    /* Keep room for the scrollbar on short pages too, so the centered column does not shift. */
+    scrollbar-gutter: stable;
   }
 
   [data-workspace] :is(a, button, input):focus-visible {

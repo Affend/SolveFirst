@@ -7,7 +7,7 @@ import { secondaryButton } from "./workspace-ui";
 
 // The trash button at the end of a table row: as tall as the row's other button.
 const trashButton =
-  "grid size-[34px] flex-none cursor-pointer place-items-center rounded-[7px] border border-[#46365d] bg-[#211830] text-db-muted hover:border-[#6b2b3f] hover:bg-[#2a1420] hover:text-[#ffb3c4] disabled:pointer-events-none disabled:opacity-60";
+  "grid size-[34px] min-[900px]:size-9 flex-none cursor-pointer place-items-center rounded-[7px] border border-[#46365d] bg-[#211830] text-db-muted hover:border-[#6b2b3f] hover:bg-[#2a1420] hover:text-[#ffb3c4] disabled:pointer-events-none disabled:opacity-60";
 // White text on this red has a contrast of about 10:1.
 const dangerButton =
   "inline-flex h-[38px] cursor-pointer items-center gap-[7px] rounded-[7px] bg-[#b3264a] px-3.5 text-[13px] font-semibold text-white hover:bg-[#c42f55] disabled:cursor-default disabled:opacity-70";

@@ -31,7 +31,7 @@ export type WorkspacePage = "dashboard" | "study-guides" | "sample-decks";
 interface WorkspaceLayoutProps {
   current: WorkspacePage; // highlighted in the sidebar
   title: string; // the last breadcrumb
-  wide?: boolean; // use the whole width (the worked solution); the other screens stop at 1240px
+  wide?: boolean; // use the whole width (the worked solution); the other screens center a 1400px column
   // Breadcrumbs between "Workspace" and the title, usually links. Hidden on phones: no room.
   crumbs?: { key: string; node: ReactNode }[];
   children: ReactNode;
@@ -40,25 +40,29 @@ interface WorkspaceLayoutProps {
 /** The page title and a short line under it, at the top of every workspace screen. */
 export function PageIntro({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-[7px]">
-      <h1 className="text-[30px] leading-[1.2] font-bold tracking-[-0.036em] min-[900px]:text-[36px]">{title}</h1>
-      <p className="text-[14px] text-db-muted">{children}</p>
+    <div className="flex flex-col gap-2">
+      <h1 className="text-[30px] leading-[1.2] font-bold tracking-[-0.036em] min-[900px]:text-[38px] min-[1200px]:text-[42px]">
+        {title}
+      </h1>
+      <p className="text-[14px] text-db-muted min-[900px]:text-[16px]">{children}</p>
     </div>
   );
 }
 
 /** The sidebar, breadcrumb and page frame shared by the workspace screens. */
 export function WorkspaceLayout({ current, title, wide = false, crumbs = [], children }: WorkspaceLayoutProps) {
+  // The breadcrumb and the page content share one column, so their left edges line up.
+  const column = cn("mx-auto w-full", wide ? "max-w-none" : "max-w-[1400px]");
   return (
     // --db-gutter is the side padding. Phones: a top bar. From 900px: a fixed column on the left.
     <div
       data-workspace
-      className="relative z-0 min-h-screen overflow-x-clip bg-db-bg font-inter text-[16px] leading-normal text-db-text [--db-gutter:20px] min-[900px]:flex min-[900px]:[--db-gutter:36px]"
+      className="relative z-0 min-h-screen overflow-x-clip bg-db-bg font-inter text-[16px] leading-normal text-db-text [--db-gutter:20px] min-[900px]:flex min-[900px]:[--db-gutter:36px] min-[1200px]:[--db-gutter:48px]"
     >
       <WorkspaceSidebar current={current} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex min-h-[52px] items-center border-b border-db-border px-(--db-gutter) min-[900px]:min-h-[66px]">
-          <nav className="flex min-w-0 items-center gap-2.5 text-[13px] text-db-muted" aria-label="Breadcrumb">
+          <nav className={cn(column, "flex min-w-0 items-center gap-2.5 text-[13px] text-db-muted")} aria-label="Breadcrumb">
             <span>Workspace</span>
             <ChevronRight size={14} aria-hidden="true" className="flex-none" />
             {crumbs.map((crumb) => (
@@ -74,11 +78,11 @@ export function WorkspaceLayout({ current, title, wide = false, crumbs = [], chi
         </header>
         <main
           className={cn(
-            "flex w-full flex-col gap-6 px-(--db-gutter) pt-6 pb-8 min-[900px]:pt-[31px] min-[900px]:pb-7",
-            wide ? "max-w-none" : "max-w-[1240px]",
+            "flex-1 px-(--db-gutter) pt-6 pb-8",
+            wide ? "min-[900px]:pt-[31px] min-[900px]:pb-7" : "min-[900px]:pt-10 min-[900px]:pb-12",
           )}
         >
-          {children}
+          <div className={cn(column, "flex flex-col gap-6", !wide && "min-[900px]:gap-8")}>{children}</div>
         </main>
       </div>
     </div>
