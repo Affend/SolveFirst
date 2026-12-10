@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, FileText, Info } from "lucide-react";
+import { ArrowLeft, FileText, Info, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { useLenis } from "lenis/react";
 import { MathBlock, RichText } from "../../../../components/Math";
@@ -123,7 +123,9 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
   return (
     <>
       <div className="flex flex-col gap-2">
-        <p className={LABEL}>EXAMPLE {twoDigits(problem.position)} / WORKED SOLUTION</p>
+        <p className={LABEL}>
+          {problem.ai_generated ? "AI PRACTICE EXAMPLE" : `EXAMPLE ${twoDigits(problem.position)}`} / WORKED SOLUTION
+        </p>
         <h1 className="text-[28px] leading-[1.2] font-bold tracking-[-0.03em] [word-break:break-word] min-[900px]:text-[40px] min-[1200px]:text-[44px]">
           {problem.title}
         </h1>
@@ -132,7 +134,17 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
             <FileText size={15} aria-hidden="true" className="flex-none" />
             <span className="truncate">{data.filename}</span>
           </span>
-          {questionPage !== null && <span>· page {questionPage}</span>}
+          {questionPage !== null && (
+            <span>
+              · {problem.ai_generated ? "based on page" : "page"} {questionPage}
+            </span>
+          )}
+          {problem.ai_generated && (
+            <span className={cn(BADGE, "items-center gap-1.5")}>
+              <Sparkles size={13} aria-hidden="true" />
+              AI-made
+            </span>
+          )}
           {data.is_sample && (
             <span className={BADGE} title="Processed earlier and saved. Opening it doesn't call the AI.">
               Stored sample
@@ -141,7 +153,16 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
         </p>
       </div>
 
-      {aiCount > 0 && (
+      {problem.ai_generated ? (
+        <p className={cn(notice, "min-[1200px]:text-[15px]")} role="note">
+          <Info size={17} aria-hidden="true" className="mt-[3px] flex-none text-db-accent" />
+          <span>
+            SolveFirst wrote this practice example
+            {questionPage !== null && ` from the slide on page ${questionPage}`}. It isn't in the slides, so
+            every step is AI-derived. Check it against your notes or with your lecturer.
+          </span>
+        </p>
+      ) : aiCount > 0 && (
         <p className={cn(notice, "min-[1200px]:text-[15px]")} role="note">
           <Info size={17} aria-hidden="true" className="mt-[3px] flex-none text-db-accent" />
           <span>
@@ -205,7 +226,11 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
                 <RichText text={problem.final_answer} />
               </p>
             ) : (
-              <p className={BODY}>The slides don't state a final answer for this example. The last step above holds the result.</p>
+              <p className={BODY}>
+                {problem.ai_generated
+                  ? "This example has no final answer line. The last step above holds the result."
+                  : "The slides don't state a final answer for this example. The last step above holds the result."}
+              </p>
             )}
           </section>
         </div>
@@ -216,6 +241,7 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
             documentId={documentId}
             filename={data.filename}
             questionPage={questionPage}
+            isAiExample={problem.ai_generated}
             step={shownSlide}
             tab={tab}
             onTabChange={setTab}

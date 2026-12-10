@@ -36,6 +36,7 @@ export interface Problem {
   concept: string;
   steps: Step[];
   final_answer: string | null;
+  ai_generated: boolean; // an AI practice example based on a slide, not an example from the slides
 }
 
 export interface ProblemsResult {
@@ -45,6 +46,7 @@ export interface ProblemsResult {
   model_name: string | null; // the Gemini model that found these problems
   is_sample: boolean; // a stored demo sample: opens without an AI call, can't be re-processed
   cached: boolean;
+  ai_examples: boolean; // made with "AI practice examples" turned on
   message: string;
   problems: Problem[];
 }

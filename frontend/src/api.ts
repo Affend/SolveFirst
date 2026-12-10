@@ -67,15 +67,21 @@ export function uploadDocument(file: File): Promise<UploadResult> {
 /** Which Gemini model processes a deck. "default" falls back to Flash-Lite when it is busy. */
 export type ProcessingModel = "default" | "lite";
 
-/** Find the problems with Gemini. force=true runs it again even if the deck was already processed. */
+/**
+ * Find the problems with Gemini. force=true runs it again even if the deck was already processed.
+ * aiExamples=true also asks Gemini for new practice examples, each based on one slide. A deck
+ * processed without them is then processed again.
+ */
 export function processDocument(
   documentId: string,
   force = false,
   model: ProcessingModel = "default",
+  aiExamples = false,
 ): Promise<ProblemsResult> {
   const query = new URLSearchParams();
   if (force) query.set("force", "true");
   if (model !== "default") query.set("model", model);
+  if (aiExamples) query.set("ai_examples", "true");
   const search = query.size > 0 ? `?${query}` : "";
   return request<ProblemsResult>(`/documents/${encodeURIComponent(documentId)}/process${search}`, {
     method: "POST",

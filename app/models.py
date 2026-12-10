@@ -45,6 +45,8 @@ class Document(Base):
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # "uploaded" or "processed"
     message: Mapped[str | None] = mapped_column(String(500))
     model_name: Mapped[str | None] = mapped_column(String(100))  # which Gemini model made the result
+    # The result was made with "AI practice examples" turned on: Gemini also wrote new examples.
+    ai_examples: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Supabase user id of whoever uploaded the file first. None = a guest upload, or older.
     # Who sees the deck in "My study guides" is kept in user_documents, not here.
     uploaded_by: Mapped[str | None] = mapped_column(String(36))
@@ -114,6 +116,8 @@ class Problem(Base):
     asked: Mapped[str] = mapped_column(Text)
     concept: Mapped[str] = mapped_column(Text)
     final_answer: Mapped[str | None] = mapped_column(Text)  # one sentence; math inside $...$
+    # A new practice example Gemini wrote from the slide on page_number, not one from the slides.
+    ai_generated: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     document: Mapped[Document] = relationship(back_populates="problems")
     steps: Mapped[list["Step"]] = relationship(
@@ -151,6 +155,8 @@ NEW_COLUMNS = [
     ("documents", "is_sample", "BOOLEAN NOT NULL DEFAULT FALSE"),  # Milestone 3: demo samples
     ("documents", "public_id", "VARCHAR(32) NULL"),  # Milestone 3: unguessable web id
     ("documents", "uploaded_by", "VARCHAR(36) NULL"),  # sign-in: Supabase user id of the uploader
+    ("documents", "ai_examples", "BOOLEAN NOT NULL DEFAULT FALSE"),  # AI practice examples
+    ("problems", "ai_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 

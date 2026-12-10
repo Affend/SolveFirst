@@ -9,10 +9,11 @@ import {
   FileUp,
   FolderOpen,
   Info,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
-import { Dialog } from "radix-ui";
+import { Dialog, Switch } from "radix-ui";
 import { cn } from "cn";
 import { processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
 import { startProcessing } from "../processingJobs";
@@ -105,6 +106,7 @@ interface StepsProps {
 
 function UploadSteps({ step, setStep, onDone }: StepsProps) {
   const [model, setModel] = useState<ProcessingModel>("default");
+  const [aiExamples, setAiExamples] = useState(false); // also write AI practice examples
   const navigate = useNavigate();
 
   /**
@@ -121,13 +123,13 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
       }
       // Ask Supabase now: the dialog may have opened before the stored session was read.
       if (await getAccessToken()) {
-        startProcessing(documentId, model);
+        startProcessing(documentId, { model, aiExamples });
         onDone();
         void navigate({ to: "/study-guides" });
         return;
       }
       setStep({ name: "working", file, uploading: false, startedAt: Date.now() });
-      await processDocument(documentId, false, model);
+      await processDocument(documentId, false, model, aiExamples);
       onDone();
       void navigate({ to: "/documents/$documentId", params: { documentId } });
     } catch (error) {
@@ -150,6 +152,8 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
           file={step.file}
           model={model}
           onModelChange={setModel}
+          aiExamples={aiExamples}
+          onAiExamplesChange={setAiExamples}
           onBack={() => setStep({ name: "file", message: null })}
           onProcess={() => void processPdf(step.file, null)}
         />
@@ -276,12 +280,24 @@ interface ModelStepProps {
   file: File;
   model: ProcessingModel;
   onModelChange: (model: ProcessingModel) => void;
+  aiExamples: boolean;
+  onAiExamplesChange: (aiExamples: boolean) => void;
   onBack: () => void;
   onProcess: () => void;
 }
 
-function ModelStep({ file, model, onModelChange, onBack, onProcess }: ModelStepProps) {
+function ModelStep({
+  file,
+  model,
+  onModelChange,
+  aiExamples,
+  onAiExamplesChange,
+  onBack,
+  onProcess,
+}: ModelStepProps) {
   const groupName = useId();
+  const switchId = useId();
+  const switchDetailId = useId();
 
   return (
     <>
@@ -329,6 +345,36 @@ function ModelStep({ file, model, onModelChange, onBack, onProcess }: ModelStepP
           );
         })}
       </fieldset>
+      <div
+        className={cn(
+          "flex items-start gap-[11px] rounded-lg border p-3 transition-[border-color,background-color] duration-150 motion-reduce:transition-none",
+          aiExamples ? "border-[#9c7af4] bg-db-tile" : "border-[#38304a] bg-db-surface",
+        )}
+      >
+        <Sparkles
+          size={18}
+          aria-hidden="true"
+          className={cn("mt-px flex-none", aiExamples ? "text-db-accent" : "text-db-muted")}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <label htmlFor={switchId} className="cursor-pointer text-[14px] font-semibold">
+            Add AI practice examples
+          </label>
+          <span id={switchDetailId} className="text-[12px] leading-[1.45] text-db-muted">
+            Gemini also writes new examples, each based on a slide that teaches a concept or method. They are
+            labeled AI-made and link to their slide.
+          </span>
+        </span>
+        <Switch.Root
+          id={switchId}
+          checked={aiExamples}
+          onCheckedChange={onAiExamplesChange}
+          aria-describedby={switchDetailId}
+          className="relative mt-px inline-flex h-[22px] w-[38px] flex-none cursor-pointer items-center rounded-full border border-[#4a3f60] bg-[#2a2238] p-0.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-db-accent data-[state=checked]:border-db-primary data-[state=checked]:bg-db-primary motion-reduce:transition-none"
+        >
+          <Switch.Thumb className="block size-4 rounded-full bg-[#cfc8e0] transition-transform duration-150 data-[state=checked]:translate-x-4 data-[state=checked]:bg-white motion-reduce:transition-none" />
+        </Switch.Root>
+      </div>
       <p className={quietNote}>
         <Info size={15} aria-hidden="true" />
         <span>

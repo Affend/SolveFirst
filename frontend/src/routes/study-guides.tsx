@@ -257,7 +257,7 @@ function GuideRow({
           <button
             type="button"
             className={cn(rowButton, "cursor-pointer")}
-            onClick={() => startProcessing(document.document_id, job.model)}
+            onClick={() => startProcessing(document.document_id, job)}
           >
             <RotateCw size={14} aria-hidden="true" />
             <span>Try again</span>

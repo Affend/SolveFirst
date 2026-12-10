@@ -16,6 +16,7 @@ interface SourcePanelProps {
   documentId: string;
   filename: string;
   questionPage: number | null; // the page where the problem is stated (null only for very old data)
+  isAiExample?: boolean; // an AI practice example: questionPage is the slide it is based on
   step: ShownStep | null; // the step whose page link was clicked last
   tab: SlideTab;
   onTabChange: (tab: SlideTab) => void;
@@ -33,7 +34,15 @@ const SLIDE_BOX = "rounded-lg border border-db-border bg-db-well";
  * shows the question's slide, the other the slide of the step whose page link was clicked last.
  * From 900px it is a column that stays in view while the solution scrolls.
  */
-export function SourcePanel({ documentId, filename, questionPage, step, tab, onTabChange }: SourcePanelProps) {
+export function SourcePanel({
+  documentId,
+  filename,
+  questionPage,
+  isAiExample = false,
+  step,
+  tab,
+  onTabChange,
+}: SourcePanelProps) {
   const shownPage = tab === "step" && step ? step.page : questionPage;
 
   return (
@@ -56,7 +65,7 @@ export function SourcePanel({ documentId, filename, questionPage, step, tab, onT
           aria-selected={tab === "question"}
           onClick={() => onTabChange("question")}
         >
-          Question slide
+          {isAiExample ? "Based-on slide" : "Question slide"}
         </button>
         <button
           type="button"
@@ -83,7 +92,7 @@ export function SourcePanel({ documentId, filename, questionPage, step, tab, onT
         <p className="text-[14px] font-semibold text-db-warn">No page reference to verify</p>
       ) : (
         <p className="text-[14px] font-semibold text-db-accent">
-          {tab === "step" && step ? stepCaption(step) : `Question · page ${shownPage}`}
+          {tab === "step" && step ? stepCaption(step) : `${isAiExample ? "Example based on" : "Question"} · page ${shownPage}`}
         </p>
       )}
       <p className="text-[15px] leading-[1.6] text-db-body">

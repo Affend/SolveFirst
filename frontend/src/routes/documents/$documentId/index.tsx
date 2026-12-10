@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { processDocument, toApiError } from "../../../api";
 import { ElapsedTime } from "../../../components/ElapsedTime";
@@ -85,6 +85,8 @@ function ProblemListPage() {
 
 function ProblemList({ documentId, data, onReload }: { documentId: string; data: ProblemsResult; onReload: () => void }) {
   const [rerun, setRerun] = useState<RerunState>({ status: "idle" });
+  const slideProblems = data.problems.filter((problem) => !problem.ai_generated);
+  const aiExamples = data.problems.filter((problem) => problem.ai_generated);
 
   /** Ask Gemini again (e.g. after switching to a stronger model). The old result stays if it fails. */
   async function findProblemsAgain() {
@@ -95,7 +97,8 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
     if (!confirmed) return;
     setRerun({ status: "running", startedAt: Date.now() });
     try {
-      await processDocument(documentId, true);
+      // Keep the choice made at upload: with AI practice examples or without them.
+      await processDocument(documentId, true, "default", data.ai_examples);
       setRerun({ status: "idle" });
       onReload(); // load the new results from the backend
     } catch (error) {
@@ -155,24 +158,60 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
           <span>{data.message}</span>
         </p>
       ) : (
-        <section className="flex flex-col gap-2.5" aria-labelledby="problems-heading">
-          <div className={sectionHeading}>
-            <h2 id="problems-heading" className="text-[22px] leading-[1.3] font-bold tracking-[-0.017em]">
-              Example problems
-            </h2>
-            <p className="text-[13px] text-db-muted">
-              {plural(data.problems.length, "problem")} found. Choose a problem to see the worked solution and its
-              slide references.
+        <>
+          {slideProblems.length > 0 ? (
+            <ProblemSection
+              id="problems-heading"
+              title="Example problems"
+              detail={`${plural(slideProblems.length, "problem")} found. Choose a problem to see the worked solution and its slide references.`}
+              documentId={documentId}
+              problems={slideProblems}
+            />
+          ) : (
+            <p className={notice} role="note">
+              <Info size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-accent" />
+              <span>No example problems were found in these slides. The AI practice examples below are based on them.</span>
             </p>
-          </div>
-          <ol className="flex flex-col gap-2.5">
-            {data.problems.map((problem) => (
-              <ProblemRow key={problem.id} documentId={documentId} problem={problem} />
-            ))}
-          </ol>
-        </section>
+          )}
+          {aiExamples.length > 0 && (
+            <ProblemSection
+              id="ai-examples-heading"
+              title="AI practice examples"
+              detail={`${plural(aiExamples.length, "example")} written by AI, each based on the slide it links to. They aren't in the slides, so check them against your notes.`}
+              documentId={documentId}
+              problems={aiExamples}
+            />
+          )}
+        </>
       )}
     </>
+  );
+}
+
+interface ProblemSectionProps {
+  id: string; // the heading's id
+  title: string;
+  detail: string;
+  documentId: string;
+  problems: Problem[];
+}
+
+/** A heading, a short line under it, and the problems as a list of cards. */
+function ProblemSection({ id, title, detail, documentId, problems }: ProblemSectionProps) {
+  return (
+    <section className="flex flex-col gap-2.5" aria-labelledby={id}>
+      <div className={sectionHeading}>
+        <h2 id={id} className="text-[22px] leading-[1.3] font-bold tracking-[-0.017em]">
+          {title}
+        </h2>
+        <p className="text-[13px] text-db-muted">{detail}</p>
+      </div>
+      <ol className="flex flex-col gap-2.5">
+        {problems.map((problem) => (
+          <ProblemRow key={problem.id} documentId={documentId} problem={problem} />
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -188,14 +227,18 @@ function ProblemRow({ documentId, problem }: { documentId: string; problem: Prob
         className="group/problem flex items-center gap-3.5 rounded-[11px] border border-db-border bg-db-surface p-4 transition-[border-color] duration-150 ease-[ease] hover:border-db-line motion-reduce:transition-none"
       >
         <span className="grid size-[38px] flex-none place-items-center rounded-lg bg-db-tile" aria-hidden="true">
-          <span className={monoLabel}>{twoDigits(problem.position)}</span>
+          {problem.ai_generated ? (
+            <Sparkles size={17} className="text-db-accent" />
+          ) : (
+            <span className={monoLabel}>{twoDigits(problem.position)}</span>
+          )}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
           <span className="text-[16px] leading-[1.3] font-[650] [word-break:break-word]">{problem.title}</span>
           <span className="text-[12px] leading-[1.3] text-db-muted">
-            {page !== null && `Page ${page} · `}
+            {page !== null && (problem.ai_generated ? `Based on page ${page} · ` : `Page ${page} · `)}
             {plural(problem.steps.length, "step")}
-            {aiCount > 0 && (
+            {aiCount > 0 && !problem.ai_generated && (
               <>
                 {" · "}
                 <span className="font-medium text-db-warn">{aiCount} AI-derived</span>

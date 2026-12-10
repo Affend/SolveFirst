@@ -51,6 +51,7 @@ from app.pdf_text import (
 from app.quote_check import check_quote
 from app.schemas import (
     ExtractionResult,
+    ExtractionWithAiExamples,
     MeOut,
     MyDocumentOut,
     ProblemOut,
@@ -65,6 +66,10 @@ logger = logging.getLogger("solvefirst")
 NO_PROBLEMS_MESSAGE = (
     "No example problems were found in these slides. "
     "SolveFirst only shows problems that already appear in the deck."
+)
+NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE = (
+    "No example problems or practice examples were found in these slides. "
+    "SolveFirst only writes practice examples for slides that teach a concept or a method."
 )
 
 
@@ -217,15 +222,21 @@ def problems_response(document: Document, cached: bool) -> ProblemsResponse:
         model_name=document.model_name,
         is_sample=document.is_sample,
         cached=cached,
+        ai_examples=document.ai_examples,
         message=document.message or "",
         problems=[ProblemOut.model_validate(problem) for problem in document.problems],
     )
 
 
 def build_problem_rows(extraction: ExtractionResult, page_texts: list[str]) -> list[Problem]:
-    """Turn Gemini's answer into database rows, running the quote check on every step."""
+    """Turn Gemini's answer into database rows, running the quote check on every step.
+
+    The examples from the slides come first, then the AI practice examples, if any."""
+    extracted_problems = [(problem, False) for problem in extraction.problems]
+    if isinstance(extraction, ExtractionWithAiExamples):
+        extracted_problems += [(problem, True) for problem in extraction.ai_examples]
     problems = []
-    for position, extracted in enumerate(extraction.problems, start=1):
+    for position, (extracted, ai_generated) in enumerate(extracted_problems, start=1):
         page_is_valid = 1 <= extracted.page_number <= len(page_texts)
         problem = Problem(
             position=position,
@@ -235,6 +246,7 @@ def build_problem_rows(extraction: ExtractionResult, page_texts: list[str]) -> l
             asked=extracted.asked,
             concept=extracted.concept,
             final_answer=extracted.final_answer or None,
+            ai_generated=ai_generated,
         )
         for step_number, step in enumerate(extracted.steps, start=1):
             problem.steps.append(
@@ -248,12 +260,24 @@ def build_problem_rows(extraction: ExtractionResult, page_texts: list[str]) -> l
                     page_number=step.page_number,
                     source_quote=step.source_quote,
                     # Two separate facts: Gemini's own label, and whether our check found the quote.
-                    ai_derived=step.ai_derived,
+                    # No step of an AI practice example is in the slides, whatever Gemini says.
+                    ai_derived=step.ai_derived or ai_generated,
                     quote_verified=check_quote(step.source_quote, step.page_number, page_texts),
                 )
             )
         problems.append(problem)
     return problems
+
+
+def processed_message(problems: list[Problem], ai_examples: bool) -> str:
+    """The short summary saved with a result, e.g. "Found 3 example problem(s)."."""
+    if not problems:
+        return NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE if ai_examples else NO_PROBLEMS_MESSAGE
+    generated = sum(problem.ai_generated for problem in problems)
+    message = f"Found {len(problems) - generated} example problem(s)."
+    if ai_examples:
+        message += f" Added {generated} AI practice example(s)."
+    return message
 
 
 # ---------- Endpoints ----------
@@ -453,15 +477,23 @@ def process_document(
         description="default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup when it is busy. "
         "lite: GEMINI_FALLBACK_MODEL only.",
     ),
+    ai_examples: bool = Query(
+        False,
+        description="Also write new practice examples, each based on one slide. A deck processed "
+        "without them is processed again (this uses Gemini quota).",
+    ),
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(optional_user),
 ):
     """Find the example problems in the slides with Gemini. Runs Gemini only once per document,
-    unless force=true."""
+    unless force=true, or ai_examples=true for a result that has no AI practice examples."""
     document = get_document_or_404(db, document_id)
 
-    # Cache: a processed document is answered from TiDB, without calling Gemini again.
-    if document.status == "processed" and not force:
+    # Cache: a processed document is answered from TiDB, without calling Gemini again. A result
+    # with AI practice examples also answers a request without them: the examples are labeled.
+    # Samples can't be re-processed, so they are answered as they are.
+    lacks_ai_examples = ai_examples and not document.ai_examples
+    if document.status == "processed" and not force and (not lacks_ai_examples or document.is_sample):
         return problems_response(document, cached=True)
 
     # Samples are fixed demo results: nobody may overwrite them or spend quota on them.
@@ -480,29 +512,33 @@ def process_document(
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
     # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
-    extraction, model_used = extract_problems(pdf_bytes, page_texts, use_lite=use_lite)
+    extraction, model_used = extract_problems(pdf_bytes, page_texts, use_lite=use_lite, ai_examples=ai_examples)
     problems = build_problem_rows(extraction, page_texts)
 
     # Lock the document row and check again, in case a second click processed it meanwhile.
-    # With force=true we save anyway: the new result replaces the old one. If Gemini failed
-    # above, we never get here, so the old result stays untouched.
+    # With force=true (or a result without the AI practice examples asked for) we save anyway:
+    # the new result replaces the old one. If Gemini failed above, we never get here, so the old
+    # result stays untouched.
     document = db.scalar(select(Document).where(Document.public_id == document_id).with_for_update())
     if document is None:  # its last owner removed the deck while Gemini was working
         raise HTTPException(status_code=404, detail="This deck was deleted while it was being processed.")
-    if document.status != "processed" or force:
+    if document.status != "processed" or force or (ai_examples and not document.ai_examples):
         document.problems = problems  # old problems (and their steps) are deleted
         document.status = "processed"
-        document.message = f"Found {len(problems)} example problem(s)." if problems else NO_PROBLEMS_MESSAGE
+        document.ai_examples = ai_examples
+        document.message = processed_message(problems, ai_examples)
         document.model_name = model_used  # shown as "Found with …" on the problem list
         document.processed_at = utc_now()
         db.commit()  # all problems and steps are saved together, or not at all
         step_count = sum(len(p.steps) for p in problems)
         verified = sum(s.quote_verified for p in problems for s in p.steps)
         ai_derived = sum(s.ai_derived for p in problems for s in p.steps)
+        ai_generated = sum(p.ai_generated for p in problems)
         logger.info(
-            "Document %s processed for %s with %s: %s problems, %s steps, %s quotes verified, %s AI-derived.",
-            document.id, user.id if user else "a guest", model_used, len(problems), step_count, verified,
-            ai_derived,
+            "Document %s processed for %s with %s: %s problems (%s AI practice examples), %s steps, "
+            "%s quotes verified, %s AI-derived.",
+            document.id, user.id if user else "a guest", model_used, len(problems), ai_generated, step_count,
+            verified, ai_derived,
         )
         return problems_response(document, cached=False)
 

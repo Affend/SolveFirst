@@ -111,6 +111,16 @@ class ExtractionResult(BaseModel):
     )
 
 
+class ExtractionWithAiExamples(ExtractionResult):
+    """The shape we ask for when the student turns on "AI practice examples" in the upload dialog."""
+
+    ai_examples: list[ExtractedProblem] = Field(
+        description="New practice examples written by you, each based on one slide that teaches a "
+        "concept, formula or method. page_number is that slide. Empty if no slide teaches something "
+        "that can be practised."
+    )
+
+
 # ---------- Part 2: what our API returns ----------
 
 
@@ -163,6 +173,7 @@ class ProblemOut(BaseModel):
     concept: str
     steps: list[StepOut]
     final_answer: str | None
+    ai_generated: bool  # an AI practice example based on a slide, not an example from the slides
 
 
 class ProblemsResponse(BaseModel):
@@ -172,6 +183,7 @@ class ProblemsResponse(BaseModel):
     model_name: str | None  # the Gemini model that found these problems
     is_sample: bool  # a stored demo sample: opens without an AI call, can't be re-processed
     cached: bool  # True when the result came from the database, not a new Gemini call
+    ai_examples: bool  # the result was made with "AI practice examples" turned on
     message: str
     problems: list[ProblemOut]
 

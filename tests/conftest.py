@@ -1,11 +1,18 @@
-"""Shared test helpers: an in-memory S3 bucket in place of RustFS or AWS S3."""
+"""Shared test helpers: an in-memory S3 bucket in place of RustFS or AWS S3, and an in-memory
+SQLite database in place of TiDB."""
 
 import io
 
 import pytest
 from botocore.exceptions import ClientError
+from sqlalchemy import create_engine
+from sqlalchemy.dialects.mysql import MEDIUMBLOB, MEDIUMTEXT
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import app.pdf_store as pdf_store
+from app.database import Base, get_db
 
 
 class FakeS3:
@@ -46,3 +53,38 @@ def bucket(monkeypatch) -> FakeS3:
     fake = FakeS3()
     monkeypatch.setattr(pdf_store, "s3_client", lambda: fake)
     return fake
+
+
+# SQLite has no MySQL-only column types: store them as its plain BLOB and TEXT.
+@compiles(MEDIUMBLOB, "sqlite")
+def _mediumblob_on_sqlite(element, compiler, **kw):
+    return "BLOB"
+
+
+@compiles(MEDIUMTEXT, "sqlite")
+def _mediumtext_on_sqlite(element, compiler, **kw):
+    return "TEXT"
+
+
+@pytest.fixture
+def engine():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    return engine
+
+
+@pytest.fixture
+def db(engine):
+    """A session on the SQLite database, which the API endpoints use too during the test."""
+    from app.main import app  # imported here: tests without a database don't load the whole app
+
+    make_session = sessionmaker(engine)
+
+    def session_for_request():
+        with make_session() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = session_for_request
+    with make_session() as session:
+        yield session
+    app.dependency_overrides.pop(get_db, None)

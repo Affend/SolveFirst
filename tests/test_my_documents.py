@@ -1,7 +1,8 @@
 """Offline tests for GET /me/documents, the signed-in user's own uploads, and for how
 POST /documents adds a deck to that list.
 
-The tests run the endpoint against an in-memory SQLite database in place of TiDB, and sign
+The tests run the endpoint against an in-memory SQLite database in place of TiDB (the engine
+and db fixtures in conftest.py), and sign
 their own access tokens with the legacy HS256 secret, so neither TiDB nor Supabase is needed.
 """
 
@@ -13,14 +14,8 @@ import jwt
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.dialects.mysql import MEDIUMBLOB, MEDIUMTEXT
-from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import app.auth as auth
-from app.database import Base, get_db
 from app.main import app
 from app.models import Document, Problem, UserDocument, link_first_uploaders
 
@@ -30,42 +25,10 @@ USER_ID = "8c0f5b8e-1d2a-4c5e-9f00-123456789abc"
 OTHER_USER_ID = "1f2e3d4c-0000-4000-8000-0000000000aa"
 
 
-# SQLite has no MySQL-only column types: store them as its plain BLOB and TEXT.
-@compiles(MEDIUMBLOB, "sqlite")
-def _mediumblob_on_sqlite(element, compiler, **kw):
-    return "BLOB"
-
-
-@compiles(MEDIUMTEXT, "sqlite")
-def _mediumtext_on_sqlite(element, compiler, **kw):
-    return "TEXT"
-
-
 @pytest.fixture(autouse=True)
 def supabase_configured(monkeypatch):
     configured = dataclasses.replace(auth.settings, supabase_url=SUPABASE_URL, supabase_jwt_secret=SECRET)
     monkeypatch.setattr(auth, "settings", configured)
-
-
-@pytest.fixture
-def engine():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    return engine
-
-
-@pytest.fixture
-def db(engine):
-    make_session = sessionmaker(engine)
-
-    def session_for_request():
-        with make_session() as session:
-            yield session
-
-    app.dependency_overrides[get_db] = session_for_request
-    with make_session() as session:
-        yield session
-    app.dependency_overrides.pop(get_db, None)
 
 
 def make_token(user_id: str = USER_ID) -> str:

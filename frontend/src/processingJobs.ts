@@ -5,10 +5,18 @@
 import { useSyncExternalStore } from "react";
 import { processDocument, toApiError, type ProcessingModel } from "./api";
 
-export type ProcessingJob =
-  | { status: "processing"; startedAt: number; model: ProcessingModel }
-  | { status: "done"; startedAt: number; finishedAt: number; model: ProcessingModel }
-  | { status: "failed"; startedAt: number; finishedAt: number; model: ProcessingModel; message: string };
+/** What the student chose in the upload dialog. "Try again" uses the same choices. */
+export interface ProcessingChoices {
+  model: ProcessingModel;
+  aiExamples: boolean; // also write AI practice examples
+}
+
+export type ProcessingJob = ProcessingChoices &
+  (
+    | { status: "processing"; startedAt: number }
+    | { status: "done"; startedAt: number; finishedAt: number }
+    | { status: "failed"; startedAt: number; finishedAt: number; message: string }
+  );
 
 interface Snapshot {
   jobs: ReadonlyMap<string, ProcessingJob>; // by document id
@@ -26,18 +34,19 @@ function setJob(documentId: string, job: ProcessingJob) {
 }
 
 /** Find the problems of an uploaded deck in the background. Does nothing if it is already running. */
-export function startProcessing(documentId: string, model: ProcessingModel) {
+export function startProcessing(documentId: string, { model, aiExamples }: ProcessingChoices) {
   if (snapshot.jobs.get(documentId)?.status === "processing") return;
   const startedAt = Date.now();
-  setJob(documentId, { status: "processing", startedAt, model });
-  processDocument(documentId, false, model).then(
-    () => setJob(documentId, { status: "done", startedAt, finishedAt: Date.now(), model }),
+  const choices = { model, aiExamples };
+  setJob(documentId, { status: "processing", startedAt, ...choices });
+  processDocument(documentId, false, model, aiExamples).then(
+    () => setJob(documentId, { status: "done", startedAt, finishedAt: Date.now(), ...choices }),
     (error: unknown) =>
       setJob(documentId, {
         status: "failed",
         startedAt,
         finishedAt: Date.now(),
-        model,
+        ...choices,
         message: toApiError(error).message,
       }),
   );
