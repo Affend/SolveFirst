@@ -6,7 +6,7 @@ import { useLenis } from "lenis/react";
 import { MathBlock, RichText } from "../../../../components/Math";
 import { InlineStepSlide, SourcePanel, type ShownStep, type SlideTab } from "../../../../components/SlidePanel";
 import { WorkspaceLayout } from "../../../../components/WorkspaceLayout";
-import { monoLabel, secondaryButton, textLink } from "../../../../components/workspace-ui";
+import { monoLabel, notice, secondaryButton, textLink } from "../../../../components/workspace-ui";
 import { aiStepSource, countAiDerived, formulasUsed, problemPage } from "../../../../format";
 import type { Problem, ProblemsResult, Step } from "../../../../types";
 import { documentTitle } from "../../../../useMyDocuments";
@@ -18,10 +18,12 @@ const UNVERIFIED_HELP =
   "formula on the slide is an image. Check the slide to confirm.";
 
 // A card of the solution column.
-const CARD = "flex flex-col rounded-[11px] border border-db-border bg-db-surface p-[18px]";
-const BODY = "text-[13px] leading-normal text-db-muted whitespace-pre-line"; // keeps Gemini's line breaks
-const BADGE = "inline-flex rounded-md bg-db-tile px-2 py-[5px] text-[11px] leading-[1.2] font-semibold text-db-accent";
-const WARN = "text-[11px] leading-[1.4] font-medium text-db-warn";
+const CARD = "flex flex-col rounded-xl border border-db-border bg-db-surface p-5 min-[1200px]:p-7";
+const BODY = "text-[16px] leading-[1.65] min-[1200px]:text-[17px] text-db-body whitespace-pre-line"; // keeps Gemini's line breaks
+const BADGE = "inline-flex rounded-md bg-db-tile px-2.5 py-1.5 text-[13px] leading-[1.2] font-semibold text-db-accent";
+const WARN = "text-[13.5px] leading-[1.4] font-medium text-db-warn";
+// The mono labels of this page: one size up from the other screens, as the text here is read closely.
+const LABEL = cn(monoLabel, "text-[12px] min-[1200px]:text-[13px]");
 
 /** "01", "02": the numbers of the examples and the steps. */
 const twoDigits = (n: number) => String(n).padStart(2, "0");
@@ -52,6 +54,7 @@ function SolutionPage() {
     <WorkspaceLayout
       current={data?.is_sample ? "sample-decks" : "study-guides"}
       title="Worked solution"
+      wide
       crumbs={[
         data?.is_sample
           ? { key: "list", node: <Link to="/sample-decks" className="hover:text-db-text">Sample decks</Link> }
@@ -120,13 +123,13 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
   return (
     <>
       <div className="flex flex-col gap-2">
-        <p className={monoLabel}>EXAMPLE {twoDigits(problem.position)} / WORKED SOLUTION</p>
-        <h1 className="text-[27px] leading-[1.2] font-bold tracking-[-0.03em] [word-break:break-word] min-[900px]:text-[33px]">
+        <p className={LABEL}>EXAMPLE {twoDigits(problem.position)} / WORKED SOLUTION</p>
+        <h1 className="text-[28px] leading-[1.2] font-bold tracking-[-0.03em] [word-break:break-word] min-[900px]:text-[40px] min-[1200px]:text-[44px]">
           {problem.title}
         </h1>
-        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-db-muted">
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-db-muted min-[1200px]:text-[15px]">
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <FileText size={14} aria-hidden="true" className="flex-none" />
+            <FileText size={15} aria-hidden="true" className="flex-none" />
             <span className="truncate">{data.filename}</span>
           </span>
           {questionPage !== null && <span>· page {questionPage}</span>}
@@ -139,11 +142,8 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
       </div>
 
       {aiCount > 0 && (
-        <p
-          className="flex items-start gap-2.5 rounded-lg border border-db-notice-line bg-db-notice px-3.5 py-3 text-[13px] leading-normal text-db-muted"
-          role="note"
-        >
-          <Info size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-accent" />
+        <p className={cn(notice, "min-[1200px]:text-[15px]")} role="note">
+          <Info size={17} aria-hidden="true" className="mt-[3px] flex-none text-db-accent" />
           <span>
             SolveFirst added {aiCount === 1 ? "one step" : `${aiCount} steps`} that the slides don't show,
             to complete the solution. Check AI-derived steps against your notes or with your lecturer.
@@ -154,16 +154,17 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
       {/* minmax(0, ...): never wider than the screen. Without it, the widest equation stretches the
           page on a phone; long equations scroll sideways inside their own box instead. On phones
           the slide panel comes first, under the title, so the question's slide is close at hand. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 min-[900px]:grid-cols-[minmax(0,1fr)_330px] min-[900px]:items-start">
-        <div className="flex min-w-0 flex-col gap-4 max-[899px]:order-2">
-          <section className={cn(CARD, "gap-[13px]")} aria-label="Problem setup">
+      {/* The slide column grows with the screen (42%, from 340 to 820px) so the slide stays readable. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 min-[900px]:grid-cols-[minmax(0,1fr)_clamp(340px,42%,820px)] min-[900px]:items-start min-[1200px]:gap-7">
+        <div className="flex min-w-0 flex-col gap-5 max-[899px]:order-2">
+          <section className={cn(CARD, "gap-4")} aria-label="Problem setup">
             <SetupField label="GIVEN" text={problem.given} />
             <SetupField label="ASKED" text={problem.asked} />
             <SetupField label="CONCEPT" text={problem.concept} />
             {formulas.length > 0 && (
               <div className="flex flex-col gap-1">
-                <h2 className={monoLabel}>FORMULAS USED</h2>
-                <div className="grid grid-cols-[minmax(0,1fr)] gap-1 text-[16px] text-db-text">
+                <h2 className={LABEL}>FORMULAS USED</h2>
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-[19px] text-db-text min-[1200px]:text-[21px]">
                   {formulas.map((formula) => (
                     <MathBlock key={formula} latex={formula} />
                   ))}
@@ -172,9 +173,9 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
             )}
           </section>
 
-          <section className={cn(CARD, "gap-3.5")} aria-labelledby="steps-heading">
+          <section className={cn(CARD, "gap-4")} aria-labelledby="steps-heading">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="steps-heading" className="text-[18px] leading-[1.3] font-bold">
+              <h2 id="steps-heading" className="text-[22px] leading-[1.3] font-bold tracking-[-0.01em] min-[1200px]:text-[24px]">
                 Numbered steps
               </h2>
               {aiCount > 0 && <span className={BADGE}>{aiCount} AI-derived</span>}
@@ -195,12 +196,12 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
             </ol>
           </section>
 
-          <section className={cn(CARD, "gap-[7px]")} aria-labelledby="final-answer-heading">
-            <h2 id="final-answer-heading" className={monoLabel}>
+          <section className={cn(CARD, "gap-2 border-db-line")} aria-labelledby="final-answer-heading">
+            <h2 id="final-answer-heading" className={LABEL}>
               FINAL ANSWER
             </h2>
             {problem.final_answer ? (
-              <p className="text-[15px] leading-normal font-semibold">
+              <p className="text-[18px] leading-[1.55] font-semibold text-db-text min-[1200px]:text-[20px]">
                 <RichText text={problem.final_answer} />
               </p>
             ) : (
@@ -209,7 +210,8 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
           </section>
         </div>
 
-        <div className="min-w-0 max-[899px]:order-1">
+        {/* self-stretch: as tall as the solution, so the sticky panel has room to stay in view. */}
+        <div className="min-w-0 max-[899px]:order-1 min-[900px]:self-stretch">
           <SourcePanel
             documentId={documentId}
             filename={data.filename}
@@ -227,8 +229,8 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
 /** One part of the problem setup: a small mono label and its text. */
 function SetupField({ label, text }: { label: string; text: string }) {
   return (
-    <div className="flex flex-col gap-1">
-      <h2 className={monoLabel}>{label}</h2>
+    <div className="flex flex-col gap-1.5">
+      <h2 className={LABEL}>{label}</h2>
       <p className={BODY}>
         <RichText text={text} />
       </p>
@@ -247,24 +249,24 @@ interface StepItemProps {
 function StepItem({ step, open, onToggleSlide, children }: StepItemProps) {
   const source = aiStepSource(step); // the slide text an AI-derived step is based on
   return (
-    <li className="flex gap-3 border-t border-db-border py-3 last:pb-0">
-      <span className={cn(monoLabel, "w-[18px] flex-none pt-[3px]")} aria-hidden="true">
+    <li className="flex gap-4 border-t border-db-border py-5 last:pb-0">
+      <span className={cn(LABEL, "w-[24px] flex-none pt-[5px]")} aria-hidden="true">
         {twoDigits(step.step_number)}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
-        <p className="text-[14px] leading-[1.45] font-[650] whitespace-pre-line">
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <p className="text-[17px] leading-[1.5] font-[650] whitespace-pre-line text-db-text min-[1200px]:text-[19px]">
           <RichText text={step.text} />
         </p>
 
         {step.formula && (
-          <div className="text-[15px] text-db-text">
+          <div className="text-[18px] text-db-text min-[1200px]:text-[20px]">
             <MathBlock latex={step.formula} />
           </div>
         )}
 
         {step.work.length > 0 && (
           <div
-            className="my-1 grid grid-cols-[minmax(0,1fr)] gap-1 rounded-lg border border-db-border bg-db-well px-3 py-2 text-[14px] text-db-text"
+            className="my-0.5 grid grid-cols-[minmax(0,1fr)] gap-1.5 rounded-lg border border-db-border bg-db-well px-4 py-3 text-[18px] text-db-text min-[1200px]:px-5 min-[1200px]:py-4 min-[1200px]:text-[20px]"
             aria-label="Working"
           >
             {step.work.map((line, index) => (
@@ -274,7 +276,7 @@ function StepItem({ step, open, onToggleSlide, children }: StepItemProps) {
         )}
 
         {step.result && (
-          <p className="text-[13px] leading-normal font-semibold">
+          <p className="text-[16px] leading-[1.55] font-semibold text-db-text min-[1200px]:text-[17px]">
             <span className="text-db-accent">Result:</span> <RichText text={step.result} />
           </p>
         )}
@@ -284,15 +286,15 @@ function StepItem({ step, open, onToggleSlide, children }: StepItemProps) {
         </p>
 
         {source && (
-          <blockquote className="rounded-md border-l-2 border-db-warn bg-db-well px-3 py-2 text-[12px] leading-normal whitespace-pre-line text-db-muted">
+          <blockquote className="rounded-md border-l-2 border-db-warn bg-db-well px-4 py-3 text-[14.5px] leading-[1.6] min-[1200px]:text-[15px] whitespace-pre-line text-db-body">
             Based on page {step.page_number}: “{source}”
           </blockquote>
         )}
 
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <button
             type="button"
-            className="cursor-pointer rounded-md border border-db-line px-2 py-[3px] text-[12px] font-semibold text-db-accent transition-colors duration-150 hover:border-db-line-hover hover:bg-db-tile aria-pressed:border-db-primary aria-pressed:bg-db-tile motion-reduce:transition-none"
+            className="cursor-pointer rounded-md border border-db-line px-3 py-1.5 text-[14px] font-semibold text-db-accent transition-colors duration-150 hover:border-db-line-hover hover:bg-db-tile aria-pressed:border-db-primary aria-pressed:bg-db-tile motion-reduce:transition-none"
             aria-pressed={open}
             onClick={onToggleSlide}
           >

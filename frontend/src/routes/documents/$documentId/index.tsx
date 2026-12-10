@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw } from "lucide-react";
+import { cn } from "cn";
 import { processDocument, toApiError } from "../../../api";
-import { buttonClass } from "../../../components/buttonStyles";
-import { ErrorBox } from "../../../components/ErrorBox";
-import { Layout } from "../../../components/Layout";
-import { SampleBadge } from "../../../components/SampleBadge";
-import { ElapsedTime, Spinner, StatusCard } from "../../../components/StatusCard";
+import { ElapsedTime } from "../../../components/StatusCard";
+import { WorkspaceLayout } from "../../../components/WorkspaceLayout";
+import { monoLabel, notice, secondaryButton, sectionHeading, textLink } from "../../../components/workspace-ui";
 import { countAiDerived, plural, problemPage } from "../../../format";
+import type { Problem, ProblemsResult } from "../../../types";
+import { documentTitle } from "../../../useMyDocuments";
 import { useProblems } from "../../../useProblems";
 
 // "Find problems again": idle, running (with a timer), or failed with a message.
@@ -15,11 +17,74 @@ type RerunState =
   | { status: "running"; startedAt: number }
   | { status: "error"; message: string };
 
+/** "01", "02": the numbers of the examples. */
+const twoDigits = (n: number) => String(n).padStart(2, "0");
+
 export const Route = createFileRoute("/documents/$documentId/")({ component: ProblemListPage });
 
 function ProblemListPage() {
   const { documentId } = Route.useParams();
   const { state, retry } = useProblems(documentId);
+
+  const data = state.status === "ready" ? state.data : null;
+  const isSample = data?.is_sample ?? false;
+
+  return (
+    <WorkspaceLayout
+      current={isSample ? "sample-decks" : "study-guides"}
+      title={data ? documentTitle(data.filename) : "Study guide"}
+      crumbs={[
+        isSample
+          ? { key: "list", node: <Link to="/sample-decks" className="hover:text-db-text">Sample decks</Link> }
+          : { key: "list", node: <Link to="/study-guides" className="hover:text-db-text">My study guides</Link> },
+      ]}
+    >
+      {isSample ? (
+        <Link to="/sample-decks" className={cn(textLink, "self-start")}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to Sample decks
+        </Link>
+      ) : (
+        <Link to="/study-guides" className={cn(textLink, "self-start")}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          Back to My study guides
+        </Link>
+      )}
+
+      {state.status === "loading" && (
+        <p className="text-[14px] text-db-muted" role="status">
+          Loading the problems…
+        </p>
+      )}
+      {state.status === "error" &&
+        (state.error.status === 409 ? (
+          <PageMessage
+            title="This deck isn't processed yet"
+            detail="SolveFirst hasn't looked for problems in this deck. Upload it again to find them."
+          >
+            <Link to="/upload" className={secondaryButton}>
+              Upload again
+            </Link>
+          </PageMessage>
+        ) : state.error.status === 404 || state.error.status === 422 ? (
+          <PageMessage title="We couldn't find this slide deck" detail="It may have been removed, or the link is wrong.">
+            <Link to="/study-guides" className={secondaryButton}>
+              Open My study guides
+            </Link>
+          </PageMessage>
+        ) : (
+          <PageMessage title="The problems did not load" detail={state.error.message}>
+            <button type="button" className={cn(secondaryButton, "cursor-pointer")} onClick={retry}>
+              Try again
+            </button>
+          </PageMessage>
+        ))}
+      {data && <ProblemList documentId={documentId} data={data} onReload={retry} />}
+    </WorkspaceLayout>
+  );
+}
+
+function ProblemList({ documentId, data, onReload }: { documentId: string; data: ProblemsResult; onReload: () => void }) {
   const [rerun, setRerun] = useState<RerunState>({ status: "idle" });
 
   /** Ask Gemini again (e.g. after switching to a stronger model). The old result stays if it fails. */
@@ -33,115 +98,132 @@ function ProblemListPage() {
     try {
       await processDocument(documentId, true);
       setRerun({ status: "idle" });
-      retry(); // load the new results from the backend
+      onReload(); // load the new results from the backend
     } catch (error) {
       setRerun({ status: "error", message: toApiError(error).message });
     }
   }
 
-  if (state.status === "loading") {
-    return (
-      <Layout>
-        <div className="mx-auto flex max-w-[780px] items-center gap-3" role="status">
-          <Spinner />
-          <p>Loading problems…</p>
-        </div>
-      </Layout>
-    );
-  }
-
-  if (state.status === "error") {
-    const { status, message } = state.error;
-    return (
-      <Layout>
-        <div className="mx-auto max-w-[780px]">
-          {status === 409 ? (
-            <div className="app-notice">
-              <p className="mb-3">This deck hasn't been processed yet. Upload it again to find its problems.</p>
-              <Link to="/upload" className="app-link">
-                Go to upload
-              </Link>
-            </div>
-          ) : status === 404 || status === 422 ? (
-            <div className="app-notice">
-              <p className="mb-3">We couldn't find this slide deck.</p>
-              <Link to="/upload" className="app-link">
-                Upload a deck
-              </Link>
-            </div>
-          ) : (
-            <ErrorBox message={message} onRetry={retry} />
-          )}
-        </div>
-      </Layout>
-    );
-  }
-
-  const { data } = state;
   return (
-    <Layout>
-      <div className="mx-auto max-w-[780px]">
-        <p className="app-eyebrow">Slide deck</p>
-        <h1 className="app-h1 mb-3 [word-break:break-word]">{data.filename}</h1>
-
-        <div className="mb-4 flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[0.9rem]">
-          {data.is_sample && <SampleBadge />}
-          {data.model_name && <span className="text-app-muted">Found with {data.model_name}</span>}
-          {/* Samples are fixed demo results, so they can't be run again. */}
-          {!data.is_sample && rerun.status !== "running" && (
-            <button type="button" className={buttonClass({ small: true })} onClick={findProblemsAgain}>
-              Find problems again
-            </button>
-          )}
+    <>
+      <div className="flex flex-col gap-4 min-[720px]:flex-row min-[720px]:items-end min-[720px]:justify-between">
+        <div className="flex min-w-0 flex-col gap-[7px]">
+          <p className={monoLabel}>{data.is_sample ? "SAMPLE DECK" : "STUDY GUIDE"}</p>
+          <h1 className="text-[30px] leading-[1.2] font-bold tracking-[-0.036em] [word-break:break-word] min-[900px]:text-[36px]">
+            {documentTitle(data.filename)}
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-db-muted">
+            <span className="inline-flex min-w-0 items-center gap-2">
+              <FileText size={15} aria-hidden="true" className="flex-none text-db-accent" />
+              <span className="truncate">{data.filename}</span>
+            </span>
+            {data.model_name && <span>Found with {data.model_name}</span>}
+          </p>
         </div>
-
-        {rerun.status === "running" && (
-          <StatusCard title="Finding the problems again…" className="mb-4">
-            This usually takes 1–3 minutes. The current results stay until the new ones are ready.
-            Time so far: <ElapsedTime startedAt={rerun.startedAt} />
-          </StatusCard>
-        )}
-        {rerun.status === "error" && <ErrorBox message={rerun.message} className="mb-4" />}
-
-        {data.problems.length === 0 ? (
-          <div className="app-notice">
-            <p className="mb-3">{data.message}</p>
-            <Link to="/upload" className="app-link">
-              Upload another deck
-            </Link>
-          </div>
-        ) : (
-          <>
-            <p className="mb-3 text-app-muted">
-              Found {plural(data.problems.length, "example problem")} in this deck. Open one to see
-              its solution step by step.
-            </p>
-            <ol className="mt-6 grid gap-3">
-              {data.problems.map((problem) => {
-                const page = problemPage(problem);
-                const aiCount = countAiDerived(problem);
-                return (
-                  <li key={problem.id}>
-                    <Link
-                      className="app-link-card"
-                      to="/documents/$documentId/problems/$problemId"
-                      params={{ documentId, problemId: String(problem.id) }}
-                    >
-                      <span className="app-eyebrow">Problem {problem.position}</span>
-                      <span className="mb-2 block text-[1.15rem] font-bold">{problem.title}</span>
-                      <span className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-[0.9rem] text-app-muted">
-                        {page !== null && <span className="font-bold text-app-link">Page {page}</span>}
-                        <span>{plural(problem.steps.length, "step")}</span>
-                        {aiCount > 0 && <span className="font-bold text-app-ai">{aiCount} AI-derived</span>}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ol>
-          </>
+        {/* Samples are fixed demo results, so they can't be run again. */}
+        {!data.is_sample && (
+          <button
+            type="button"
+            className={cn(secondaryButton, "cursor-pointer self-start disabled:pointer-events-none disabled:opacity-60 min-[720px]:self-auto")}
+            onClick={findProblemsAgain}
+            disabled={rerun.status === "running"}
+          >
+            <RotateCw size={14} aria-hidden="true" />
+            Find problems again
+          </button>
         )}
       </div>
-    </Layout>
+
+      {rerun.status === "running" && (
+        <p className={notice} role="status">
+          <LoaderCircle size={16} aria-hidden="true" className="mt-0.5 flex-none animate-spin text-db-accent motion-reduce:animate-none" />
+          <span>
+            Finding the problems again. This usually takes 1–3 minutes, and the current results stay until the new
+            ones are ready. Time so far: <ElapsedTime startedAt={rerun.startedAt} className="font-semibold tabular-nums" />
+          </span>
+        </p>
+      )}
+      {rerun.status === "error" && (
+        <p className={notice} role="alert">
+          <CircleAlert size={16} aria-hidden="true" className="mt-0.5 flex-none text-[#ffb3c4]" />
+          <span>{rerun.message}</span>
+        </p>
+      )}
+
+      {data.problems.length === 0 ? (
+        <p className={notice} role="note">
+          <Info size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-accent" />
+          <span>{data.message}</span>
+        </p>
+      ) : (
+        <section className="flex flex-col gap-2.5" aria-labelledby="problems-heading">
+          <div className={sectionHeading}>
+            <h2 id="problems-heading" className="text-[22px] leading-[1.3] font-bold tracking-[-0.017em]">
+              Example problems
+            </h2>
+            <p className="text-[13px] text-db-muted">
+              {plural(data.problems.length, "problem")} found. Choose a problem to see the worked solution and its
+              slide references.
+            </p>
+          </div>
+          <ol className="flex flex-col gap-2.5">
+            {data.problems.map((problem) => (
+              <ProblemRow key={problem.id} documentId={documentId} problem={problem} />
+            ))}
+          </ol>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** One example problem. The whole card opens its worked solution. */
+function ProblemRow({ documentId, problem }: { documentId: string; problem: Problem }) {
+  const page = problemPage(problem);
+  const aiCount = countAiDerived(problem);
+  return (
+    <li>
+      <Link
+        to="/documents/$documentId/problems/$problemId"
+        params={{ documentId, problemId: String(problem.id) }}
+        className="group/problem flex items-center gap-3.5 rounded-[11px] border border-db-border bg-db-surface p-4 transition-[border-color] duration-150 ease-[ease] hover:border-db-line motion-reduce:transition-none"
+      >
+        <span className="grid size-[38px] flex-none place-items-center rounded-lg bg-db-tile" aria-hidden="true">
+          <span className={monoLabel}>{twoDigits(problem.position)}</span>
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
+          <span className="text-[16px] leading-[1.3] font-[650] [word-break:break-word]">{problem.title}</span>
+          <span className="text-[12px] leading-[1.3] text-db-muted">
+            {page !== null && `Page ${page} · `}
+            {plural(problem.steps.length, "step")}
+            {aiCount > 0 && (
+              <>
+                {" · "}
+                <span className="font-medium text-db-warn">{aiCount} AI-derived</span>
+              </>
+            )}
+          </span>
+        </span>
+        <span className="inline-flex flex-none items-center gap-2 rounded-lg bg-db-primary text-[13px] font-semibold text-db-text group-hover/problem:bg-db-primary-hover max-[719px]:size-[34px] max-[719px]:justify-center min-[720px]:px-3 min-[720px]:py-[9px]">
+          <span className="max-[719px]:sr-only">View solution</span>
+          <ArrowRight
+            size={15}
+            aria-hidden="true"
+            className="transition-transform duration-150 ease-[ease] group-hover/problem:translate-x-0.5 motion-reduce:transition-none"
+          />
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** A message in place of the list: it did not load, or the deck is missing or not processed. */
+function PageMessage({ title, detail, children }: { title: string; detail: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-[11px] border border-db-border bg-db-surface p-[18px]" role="alert">
+      <h1 className="text-[18px] font-bold">{title}</h1>
+      <p className="text-[13px] leading-normal text-db-muted">{detail}</p>
+      {children}
+    </div>
   );
 }

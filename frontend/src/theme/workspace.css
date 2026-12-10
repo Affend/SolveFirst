@@ -10,6 +10,7 @@
   --color-db-tile: #2b2043;
   --color-db-text: #f5f3fb;
   --color-db-muted: #a7a4bc;
+  --color-db-body: #d6d2e6; /* long reading text on a card: brighter than muted, softer than text */
   --color-db-accent: #c5b2ff;
   --color-db-primary: #7e54e4;
   --color-db-primary-hover: #8d66ec;

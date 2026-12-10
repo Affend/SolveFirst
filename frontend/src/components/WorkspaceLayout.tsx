@@ -31,6 +31,7 @@ export type WorkspacePage = "dashboard" | "study-guides" | "sample-decks";
 interface WorkspaceLayoutProps {
   current: WorkspacePage; // highlighted in the sidebar
   title: string; // the last breadcrumb
+  wide?: boolean; // use the whole width (the worked solution); the other screens stop at 1240px
   // Breadcrumbs between "Workspace" and the title, usually links. Hidden on phones: no room.
   crumbs?: { key: string; node: ReactNode }[];
   children: ReactNode;
@@ -47,7 +48,7 @@ export function PageIntro({ title, children }: { title: string; children: ReactN
 }
 
 /** The sidebar, breadcrumb and page frame shared by the workspace screens. */
-export function WorkspaceLayout({ current, title, crumbs = [], children }: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ current, title, wide = false, crumbs = [], children }: WorkspaceLayoutProps) {
   return (
     // --db-gutter is the side padding. Phones: a top bar. From 900px: a fixed column on the left.
     <div
@@ -71,7 +72,12 @@ export function WorkspaceLayout({ current, title, crumbs = [], children }: Works
             </span>
           </nav>
         </header>
-        <main className="flex w-full max-w-[1240px] flex-col gap-6 px-(--db-gutter) pt-6 pb-8 min-[900px]:pt-[31px] min-[900px]:pb-7">
+        <main
+          className={cn(
+            "flex w-full flex-col gap-6 px-(--db-gutter) pt-6 pb-8 min-[900px]:pt-[31px] min-[900px]:pb-7",
+            wide ? "max-w-none" : "max-w-[1240px]",
+          )}
+        >
           {children}
         </main>
       </div>

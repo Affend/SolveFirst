@@ -37,3 +37,7 @@ export const sectionTitle = "text-[21px] leading-[1.3] font-[650] tracking-[-0.0
 
 // The heading of a block: a title with a short line of text under it.
 export const sectionHeading = "flex flex-col gap-[5px]";
+
+// The info notice: an icon and a line of text on a tinted box, above a list or a solution.
+export const notice =
+  "flex items-start gap-2.5 rounded-lg border border-db-notice-line bg-db-notice px-4 py-3 text-[14px] leading-[1.6] text-db-body";

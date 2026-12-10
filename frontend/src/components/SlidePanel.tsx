@@ -23,7 +23,7 @@ interface SourcePanelProps {
 
 // The small pill tabs at the top of the panel. The open tab is filled.
 const TAB =
-  "cursor-pointer rounded-md px-2 py-[5px] text-[12px] leading-[1.2] font-semibold text-db-muted transition-colors duration-150 hover:text-db-text disabled:cursor-default disabled:opacity-60 disabled:hover:text-db-muted aria-selected:bg-db-tile aria-selected:text-db-accent motion-reduce:transition-none";
+  "cursor-pointer rounded-md px-3 py-1.5 text-[14px] leading-[1.2] font-semibold text-db-muted transition-colors duration-150 hover:text-db-text disabled:cursor-default disabled:opacity-60 disabled:hover:text-db-muted aria-selected:bg-db-tile aria-selected:text-db-accent motion-reduce:transition-none";
 
 // The dark box that holds a slide image or the "unavailable" message.
 const SLIDE_BOX = "rounded-lg border border-db-border bg-db-well";
@@ -40,11 +40,11 @@ export function SourcePanel({ documentId, filename, questionPage, step, tab, onT
     // data-lenis-prevent: the column scrolls by itself when taller than the window, so the
     // page's smooth scrolling leaves the wheel to it.
     <aside
-      className="flex flex-col gap-[13px] rounded-[11px] border border-db-border bg-db-surface p-4 min-[900px]:sticky min-[900px]:top-6 min-[900px]:max-h-[calc(100vh-48px)] min-[900px]:overflow-y-auto"
+      className="flex flex-col gap-3.5 rounded-xl border border-db-border bg-db-surface p-4 min-[900px]:sticky min-[1200px]:p-6 min-[900px]:top-6 min-[900px]:max-h-[calc(100vh-48px)] min-[900px]:overflow-y-auto"
       aria-labelledby="source-slides-heading"
       data-lenis-prevent
     >
-      <h2 id="source-slides-heading" className="text-[18px] leading-[1.3] font-bold">
+      <h2 id="source-slides-heading" className="text-[22px] leading-[1.3] font-bold tracking-[-0.01em] min-[1200px]:text-[24px]">
         Source slides
       </h2>
 
@@ -80,13 +80,13 @@ export function SourcePanel({ documentId, filename, questionPage, step, tab, onT
       </div>
 
       {shownPage === null ? (
-        <p className="text-[12px] font-semibold text-db-warn">No page reference to verify</p>
+        <p className="text-[14px] font-semibold text-db-warn">No page reference to verify</p>
       ) : (
-        <p className="text-[12px] font-semibold text-db-accent">
+        <p className="text-[14px] font-semibold text-db-accent">
           {tab === "step" && step ? stepCaption(step) : `Question · page ${shownPage}`}
         </p>
       )}
-      <p className="text-[13px] leading-normal text-db-muted">
+      <p className="text-[15px] leading-[1.6] text-db-body">
         {step === null
           ? "Use a step's page link to check its original slide alongside the solution."
           : "Each step's page link opens its slide here, so you can check it against the working."}
