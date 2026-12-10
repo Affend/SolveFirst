@@ -40,7 +40,7 @@ export function SourcePanel({ documentId, filename, questionPage, step, tab, onT
     // data-lenis-prevent: the column scrolls by itself when taller than the window, so the
     // page's smooth scrolling leaves the wheel to it.
     <aside
-      className="flex flex-col gap-3.5 rounded-xl border border-db-border bg-db-surface p-4 min-[900px]:sticky min-[1200px]:p-6 min-[900px]:top-6 min-[900px]:max-h-[calc(100vh-48px)] min-[900px]:overflow-y-auto"
+      className="flex flex-col gap-3.5 rounded-xl border border-db-border bg-db-surface p-4 min-[900px]:sticky min-[1200px]:p-6 min-[900px]:top-[90px] min-[900px]:max-h-[calc(100vh-114px)] min-[900px]:overflow-y-auto"
       aria-labelledby="source-slides-heading"
       data-lenis-prevent
     >

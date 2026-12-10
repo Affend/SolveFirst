@@ -61,7 +61,8 @@ export function WorkspaceLayout({ current, title, wide = false, crumbs = [], chi
     >
       <WorkspaceSidebar current={current} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-[52px] items-center border-b border-db-border px-(--db-gutter) min-[900px]:min-h-[66px]">
+        {/* Sticky: the breadcrumb stays in view while the page scrolls. SlidePanel's top offset assumes its 66px height. */}
+        <header className="sticky top-0 z-10 flex min-h-[52px] items-center border-b border-db-border bg-db-bg px-(--db-gutter) min-[900px]:min-h-[66px]">
           <nav className={cn(column, "flex min-w-0 items-center gap-2.5 text-[13px] text-db-muted")} aria-label="Breadcrumb">
             <span>Workspace</span>
             <ChevronRight size={14} aria-hidden="true" className="flex-none" />
