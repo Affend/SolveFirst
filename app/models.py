@@ -52,6 +52,9 @@ class Document(Base):
     uploaded_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     processed_at: Mapped[datetime | None]
+    # When the processing that runs now started (whole seconds, UTC), so every tab and a reloaded
+    # page show the same timer. None when no processing runs. See processing_since() in main.py.
+    processing_started_at: Mapped[datetime | None]
 
     pages: Mapped[list["Page"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", order_by="Page.page_number"
@@ -157,6 +160,7 @@ NEW_COLUMNS = [
     ("documents", "uploaded_by", "VARCHAR(36) NULL"),  # sign-in: Supabase user id of the uploader
     ("documents", "ai_examples", "BOOLEAN NOT NULL DEFAULT FALSE"),  # AI practice examples
     ("problems", "ai_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("documents", "processing_started_at", "DATETIME NULL"),  # processing status for every tab
 ]
 
 

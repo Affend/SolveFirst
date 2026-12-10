@@ -15,6 +15,7 @@ Gemini call are all blocking, and FastAPI runs plain `def` endpoints in a thread
 import hashlib
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -22,7 +23,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
@@ -67,6 +68,11 @@ NO_PROBLEMS_MESSAGE = (
     "No example problems were found in these slides. "
     "SolveFirst only shows problems that already appear in the deck."
 )
+# The longest a processing can take: the main model and the fallback model can each wait
+# GEMINI_TIMEOUT_SECONDS, plus time to read the PDF and save the result. A start older than this
+# is from a server that stopped while it was processing, so the deck is not processing any more.
+MAX_PROCESSING_TIME = timedelta(seconds=2 * settings.gemini_timeout_seconds + 120)
+
 NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE = (
     "No example problems or practice examples were found in these slides. "
     "SolveFirst only writes practice examples for slides that teach a concept or a method."
@@ -198,6 +204,28 @@ def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> b
     return True
 
 
+def processing_since(document: Document) -> datetime | None:
+    """When the processing that runs now started (UTC, with time zone), or None when none runs."""
+    started = document.processing_started_at
+    if started is None or utc_now() - started > MAX_PROCESSING_TIME:
+        return None
+    return started.replace(tzinfo=timezone.utc)
+
+
+def end_processing(db: Session, document_id: str, started_at: datetime) -> None:
+    """Clear the processing start of a failed processing, unless a newer one has started since."""
+    try:
+        db.execute(
+            update(Document)
+            .where(Document.public_id == document_id, Document.processing_started_at == started_at)
+            .values(processing_started_at=None)
+        )
+        db.commit()
+    except OperationalError:
+        # The deck then shows as processing until MAX_PROCESSING_TIME has passed.
+        logger.error("Could not clear the processing start of a document.")
+
+
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
     pages_with_text = sum(1 for page in document.pages if page.text.strip())
     warning = None
@@ -225,6 +253,7 @@ def problems_response(document: Document, cached: bool) -> ProblemsResponse:
         ai_examples=document.ai_examples,
         message=document.message or "",
         problems=[ProblemOut.model_validate(problem) for problem in document.problems],
+        processing_started_at=processing_since(document),
     )
 
 
@@ -324,6 +353,7 @@ def list_my_documents(user: CurrentUser = Depends(require_user), db: Session = D
             status=document.status,
             problem_count=count,
             added_at=added_at,
+            processing_started_at=processing_since(document),
         )
         for document, added_at, count in rows
     ]
@@ -509,11 +539,32 @@ def process_document(
     page_texts = [page.text for page in document.pages]
     pdf_bytes = stored_pdf_path(document).read_bytes()
 
+    # Save when the processing starts, so other tabs and a reloaded page show it with the same
+    # timer. The lock makes a second request wait here, and then find this processing running.
+    document = db.scalar(
+        select(Document)
+        .where(Document.public_id == document_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)  # read the row again, not the copy from above
+    )
+    if processing_since(document) is not None:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This deck is already being processed. Wait for it to finish.")
+    started_at = utc_now().replace(microsecond=0)  # DATETIME keeps whole seconds
+    document.processing_started_at = started_at
+    db.commit()
+
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
-    # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
-    extraction, model_used = extract_problems(pdf_bytes, page_texts, use_lite=use_lite, ai_examples=ai_examples)
-    problems = build_problem_rows(extraction, page_texts)
+    try:
+        # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
+        extraction, model_used = extract_problems(
+            pdf_bytes, page_texts, use_lite=use_lite, ai_examples=ai_examples
+        )
+        problems = build_problem_rows(extraction, page_texts)
+    except Exception:
+        end_processing(db, document_id, started_at)
+        raise
 
     # Lock the document row and check again, in case a second click processed it meanwhile.
     # With force=true (or a result without the AI practice examples asked for) we save anyway:
@@ -522,6 +573,8 @@ def process_document(
     document = db.scalar(select(Document).where(Document.public_id == document_id).with_for_update())
     if document is None:  # its last owner removed the deck while Gemini was working
         raise HTTPException(status_code=404, detail="This deck was deleted while it was being processed.")
+    if document.processing_started_at == started_at:
+        document.processing_started_at = None  # this processing ends here
     if document.status != "processed" or force or (ai_examples and not document.ai_examples):
         document.problems = problems  # old problems (and their steps) are deleted
         document.status = "processed"

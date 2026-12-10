@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, getMyDocuments, toApiError } from "./api";
-import { useProcessingJobs } from "./processingJobs";
+import { PROCESSING_POLL_MS, useProcessingJobs } from "./processingJobs";
 import type { MyDocument } from "./types";
 import { useAuth } from "./useAuth";
 
@@ -12,11 +12,12 @@ export type MyDocumentsState =
 
 /**
  * The signed-in user's uploaded decks. Loads again when the user signs in or out, and when a deck
- * starts or ends processing in this tab (a new upload appears, a finished one becomes ready).
+ * starts or ends processing in this tab or another tab (a new upload appears, a finished one
+ * becomes ready). While the backend processes a deck, loads again every few seconds.
  */
 export function useMyDocuments() {
   const { user, loading } = useAuth();
-  const { revision } = useProcessingJobs();
+  const { jobs, revision } = useProcessingJobs();
   const [attempt, setAttempt] = useState(0); // bumping this number loads again ("Try again")
   const requestKey = user ? `${user.id}#${attempt}#${revision}` : null;
   // The last answer, labeled with the request it belongs to.
@@ -36,6 +37,20 @@ export function useMyDocuments() {
       cancelled = true;
     };
   }, [requestKey]);
+
+  // Each answer that still shows a deck in processing starts one timer for the next load. A deck
+  // processed in this tab counts too: the next answer gives its start time as the backend saved it.
+  const anyProcessing =
+    answer?.state.status === "ready" &&
+    answer.state.documents.some(
+      (document) =>
+        document.processing_started_at !== null || jobs.get(document.document_id)?.status === "processing",
+    );
+  useEffect(() => {
+    if (!anyProcessing) return;
+    const timer = setTimeout(() => setAttempt((n) => n + 1), PROCESSING_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [anyProcessing, answer]);
 
   let state: MyDocumentsState;
   if (loading) state = { status: "loading" };

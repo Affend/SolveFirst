@@ -26,7 +26,13 @@ import {
   secondaryButton,
 } from "../components/workspace-ui";
 import { plural } from "../format";
-import { formatDuration, startProcessing, useProcessingJobs, type ProcessingJob } from "../processingJobs";
+import {
+  formatDuration,
+  serverStartedAt,
+  startProcessing,
+  useProcessingJobs,
+  type ProcessingJob,
+} from "../processingJobs";
 import type { MyDocument } from "../types";
 import { documentTitle, useMyDocuments } from "../useMyDocuments";
 
@@ -174,7 +180,10 @@ function GuideLibrary() {
 // A small line under a status: how long processing took, or why it failed.
 const STATUS_NOTE = "text-[11px] leading-[1.35] text-db-muted min-[900px]:text-[12px]";
 
-/** One uploaded deck. A deck processed in this tab also shows how long it took, or why it failed. */
+/**
+ * One uploaded deck. A deck in processing shows a timer from the start the backend saved, so every
+ * tab shows the same time. A deck processed in this tab also shows how long it took, or why it failed.
+ */
 function GuideRow({
   document,
   job,
@@ -184,8 +193,13 @@ function GuideRow({
   job: ProcessingJob | undefined;
   onDeleted: () => void;
 }) {
-  const processing = job?.status === "processing";
-  const failed = job?.status === "failed" && document.status !== "processed";
+  const serverStart = serverStartedAt(document.processing_started_at);
+  // When the processing started, or null when none runs. A job that ended in this tab wins over a
+  // list loaded before it ended.
+  const processingSince =
+    job?.status === "processing" ? (serverStart ?? job.startedAt) : job?.status === "done" ? null : serverStart;
+  const processing = processingSince !== null;
+  const failed = !processing && job?.status === "failed" && document.status !== "processed";
   const ready = !processing && (document.status === "processed" || job?.status === "done");
   return (
     <div
@@ -216,7 +230,7 @@ function GuideRow({
             <span>Processing</span>
             {/* The timer is not read out every second. */}
             <span aria-hidden="true">
-              · <ElapsedTime startedAt={job.startedAt} className="font-semibold" />
+              · <ElapsedTime startedAt={processingSince} className="font-semibold" />
             </span>
           </span>
         ) : failed ? (

@@ -49,6 +49,7 @@ export interface ProblemsResult {
   ai_examples: boolean; // made with "AI practice examples" turned on
   message: string;
   problems: Problem[];
+  processing_started_at: string | null; // ISO time (UTC) while the deck is being processed again
 }
 
 // One deck in the signed-in user's "My study guides" list.
@@ -59,6 +60,7 @@ export interface MyDocument {
   status: "uploaded" | "processed"; // "processed": the problems were found, so the guide opens
   problem_count: number;
   added_at: string; // ISO date and time this user uploaded the deck
+  processing_started_at: string | null; // ISO time (UTC) while the deck is being processed
 }
 
 // One card in the "Try a sample" section of the upload page.

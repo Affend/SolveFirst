@@ -1,6 +1,8 @@
 // The decks being processed in this browser tab. A processing request takes 1–3 minutes, so it
 // lives here, outside React: the student can leave the upload dialog and watch its progress in the
-// study guide table. A page reload ends the tracking (the backend keeps no "processing" status).
+// study guide table. The backend also saves when a processing starts (processing_started_at), so
+// other tabs and a reloaded page show the same timer. They ask the backend again every few seconds
+// until the processing ends.
 
 import { useSyncExternalStore } from "react";
 import { processDocument, toApiError, type ProcessingModel } from "./api";
@@ -23,15 +25,32 @@ interface Snapshot {
   revision: number; // goes up when a job starts or ends, so lists know to load again
 }
 
+/** How often a page asks the backend again while a deck is being processed. */
+export const PROCESSING_POLL_MS = 5000;
+
 let snapshot: Snapshot = { jobs: new Map(), revision: 0 };
 const listeners = new Set<() => void>();
+
+// Tells the other tabs of this browser when a processing starts or ends, so their lists load again.
+const otherTabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("solvefirst-processing");
+
+function setSnapshot(next: Snapshot) {
+  snapshot = next;
+  listeners.forEach((listener) => listener());
+}
 
 function setJob(documentId: string, job: ProcessingJob) {
   const jobs = new Map(snapshot.jobs);
   jobs.set(documentId, job);
-  snapshot = { jobs, revision: snapshot.revision + 1 };
-  listeners.forEach((listener) => listener());
+  setSnapshot({ jobs, revision: snapshot.revision + 1 });
+  otherTabs?.postMessage(documentId);
 }
+
+// Wait a moment before loading again: the other tab's processing request may not have reached the
+// backend yet.
+otherTabs?.addEventListener("message", () =>
+  setTimeout(() => setSnapshot({ ...snapshot, revision: snapshot.revision + 1 }), 1000),
+);
 
 /** Find the problems of an uploaded deck in the background. Does nothing if it is already running. */
 export function startProcessing(documentId: string, { model, aiExamples }: ProcessingChoices) {
@@ -62,10 +81,12 @@ export function useProcessingJobs(): Snapshot {
   return useSyncExternalStore(subscribe, () => snapshot);
 }
 
-// A reload or a closed tab ends the tracking, so ask first while a deck is still being processed.
-window.addEventListener("beforeunload", (event) => {
-  if ([...snapshot.jobs.values()].some((job) => job.status === "processing")) event.preventDefault();
-});
+/** The backend's processing start as a time for <ElapsedTime>, or null when no processing runs. */
+export function serverStartedAt(processingStartedAt: string | null): number | null {
+  if (processingStartedAt === null) return null;
+  const time = Date.parse(processingStartedAt);
+  return Number.isNaN(time) ? null : time;
+}
 
 /** "1:42": minutes and seconds between two times. */
 export function formatDuration(from: number, to: number): string {

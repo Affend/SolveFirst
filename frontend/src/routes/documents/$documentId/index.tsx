@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
 import { cn } from "cn";
@@ -8,6 +8,7 @@ import { UploadPdfButton } from "../../../components/UploadDialog";
 import { WorkspaceLayout } from "../../../components/WorkspaceLayout";
 import { monoLabel, notice, secondaryButton, sectionHeading, textLink } from "../../../components/workspace-ui";
 import { countAiDerived, plural, problemPage } from "../../../format";
+import { PROCESSING_POLL_MS, serverStartedAt } from "../../../processingJobs";
 import type { Problem, ProblemsResult } from "../../../types";
 import { documentTitle } from "../../../useMyDocuments";
 import { useProblems } from "../../../useProblems";
@@ -87,6 +88,19 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
   const [rerun, setRerun] = useState<RerunState>({ status: "idle" });
   const slideProblems = data.problems.filter((problem) => !problem.ai_generated);
   const aiExamples = data.problems.filter((problem) => problem.ai_generated);
+  // A run started in another tab, or before a reload, comes from the backend. Its saved start time
+  // is the same in every tab, so it wins over the time of this tab's own click.
+  const serverStart = serverStartedAt(data.processing_started_at);
+  const runningSince = serverStart ?? (rerun.status === "running" ? rerun.startedAt : null);
+
+  // While a run goes on, load again every few seconds: to see when a run of another tab ends, and
+  // to get the saved start time of this tab's own run. The current problems stay on screen.
+  const polls = runningSince !== null;
+  useEffect(() => {
+    if (!polls) return;
+    const timer = setTimeout(onReload, PROCESSING_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [polls, data, onReload]);
 
   /** Ask Gemini again (e.g. after switching to a stronger model). The old result stays if it fails. */
   async function findProblemsAgain() {
@@ -128,7 +142,7 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
             type="button"
             className={cn(secondaryButton, "cursor-pointer self-start disabled:pointer-events-none disabled:opacity-60 min-[720px]:self-auto")}
             onClick={findProblemsAgain}
-            disabled={rerun.status === "running"}
+            disabled={runningSince !== null}
           >
             <RotateCw size={14} aria-hidden="true" />
             Find problems again
@@ -136,16 +150,16 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
         )}
       </div>
 
-      {rerun.status === "running" && (
+      {runningSince !== null && (
         <p className={notice} role="status">
           <LoaderCircle size={16} aria-hidden="true" className="mt-0.5 flex-none animate-spin text-db-accent motion-reduce:animate-none" />
           <span>
             Finding the problems again. This usually takes 1–3 minutes, and the current results stay until the new
-            ones are ready. Time so far: <ElapsedTime startedAt={rerun.startedAt} className="font-semibold tabular-nums" />
+            ones are ready. Time so far: <ElapsedTime startedAt={runningSince} className="font-semibold tabular-nums" />
           </span>
         </p>
       )}
-      {rerun.status === "error" && (
+      {rerun.status === "error" && runningSince === null && (
         <p className={notice} role="alert">
           <CircleAlert size={16} aria-hidden="true" className="mt-0.5 flex-none text-[#ffb3c4]" />
           <span>{rerun.message}</span>
