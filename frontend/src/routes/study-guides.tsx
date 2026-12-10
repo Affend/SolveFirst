@@ -1,10 +1,26 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CircleDashed, FileText, FolderOpen, LogIn, Search, Upload } from "lucide-react";
-import { WorkspaceLayout } from "../components/WorkspaceLayout";
+import { cn } from "cn";
+import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
+import {
+  iconTile,
+  monoLabelHead,
+  primaryButton,
+  rowButton,
+  sectionHeading,
+  secondaryButton,
+} from "../components/workspace-ui";
 import { plural } from "../format";
 import type { MyDocument } from "../types";
 import { documentTitle, useMyDocuments } from "../useMyDocuments";
+
+// The table is two lines per row on phones (document, then status and button). From 720px it is
+// three columns, with the column headings above.
+const TABLE_COLUMNS =
+  "grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 min-[720px]:grid-cols-[minmax(0,1fr)_185px_146px] min-[720px]:px-[18px]";
+const STATUS =
+  "inline-flex items-center gap-[5px] rounded-md px-2 py-[5px] text-[12px] leading-[1.2] font-semibold";
 
 /** The signed-in user's uploaded decks, with a search box. Each processed deck opens its guide. */
 export const Route = createFileRoute("/study-guides")({ component: StudyGuidesPage });
@@ -12,12 +28,11 @@ export const Route = createFileRoute("/study-guides")({ component: StudyGuidesPa
 function StudyGuidesPage() {
   return (
     <WorkspaceLayout current="study-guides" title="My study guides">
-      <div className="db-page-heading">
-        <div className="db-intro">
-          <h1>My study guides</h1>
-          <p>Find your uploaded lecture PDFs and pick up with a worked example.</p>
-        </div>
-        <Link to="/upload" className="db-button-primary">
+      <div className="flex flex-col items-start gap-4 min-[720px]:flex-row min-[720px]:items-center min-[720px]:justify-between">
+        <PageIntro title="My study guides">
+          Find your uploaded lecture PDFs and pick up with a worked example.
+        </PageIntro>
+        <Link to="/upload" className={primaryButton}>
           <Upload size={16} aria-hidden="true" />
           <span>Upload PDF</span>
         </Link>
@@ -33,7 +48,7 @@ function GuideLibrary() {
 
   if (state.status === "loading") {
     return (
-      <p className="db-library-status" role="status">
+      <p className="text-[14px] text-db-muted" role="status">
         Loading your study guides…
       </p>
     );
@@ -45,7 +60,7 @@ function GuideLibrary() {
         title="Sign in to see your study guides"
         detail="Your uploads are listed here once you sign in. Guest uploads are not kept in a list."
         action={
-          <Link to="/login" className="db-button-secondary">
+          <Link to="/login" className={secondaryButton}>
             <LogIn size={15} aria-hidden="true" />
             <span>Sign in</span>
           </Link>
@@ -60,7 +75,7 @@ function GuideLibrary() {
         title="Your study guides did not load"
         detail={state.error.message}
         action={
-          <button type="button" className="db-button-secondary" onClick={retry}>
+          <button type="button" className={cn(secondaryButton, "cursor-pointer")} onClick={retry}>
             Try again
           </button>
         }
@@ -87,16 +102,24 @@ function GuideLibrary() {
     : plural(documents.length, "guide");
 
   return (
-    <section className="db-library" aria-labelledby="library-title">
-      <div className="db-library-toolbar">
-        <div className="db-section-heading">
-          <h2 id="library-title">Uploaded documents</h2>
-          <p aria-live="polite">{countLabel}</p>
+    <section className="flex flex-col gap-3.5" aria-labelledby="library-title">
+      <div className="flex flex-col gap-3 min-[720px]:flex-row min-[720px]:items-center min-[720px]:justify-between">
+        <div className={sectionHeading}>
+          <h2
+            id="library-title"
+            className="text-[20px] leading-[1.3] font-[650] tracking-[-0.015em] text-db-text"
+          >
+            Uploaded documents
+          </h2>
+          <p className="text-[12px] text-db-muted" aria-live="polite">
+            {countLabel}
+          </p>
         </div>
-        <label className="db-search">
+        <label className="flex h-10 items-center gap-[9px] rounded-lg border border-db-border bg-db-surface px-3 text-db-muted focus-within:border-db-line-hover min-[720px]:flex-[0_0_300px]">
           <Search size={16} aria-hidden="true" />
-          <span className="db-visually-hidden">Search study guides</span>
+          <span className="sr-only">Search study guides</span>
           <input
+            className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-db-text placeholder:text-db-muted placeholder:opacity-100 focus-visible:outline-none"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -104,17 +127,22 @@ function GuideLibrary() {
           />
         </label>
       </div>
-      <div className="db-table" role="table" aria-labelledby="library-title">
-        <div className="db-table-head" role="row">
-          <span className="db-mono-label" role="columnheader">DOCUMENT</span>
-          <span className="db-mono-label" role="columnheader">STATUS</span>
-          <span className="db-mono-label db-cell-action" role="columnheader">STUDY GUIDE</span>
+      <div
+        className="overflow-hidden rounded-[11px] border border-db-border bg-db-surface"
+        role="table"
+        aria-labelledby="library-title"
+      >
+        {/* Phones: no column headings. Each row shows the document, then its status and button. */}
+        <div className={cn(TABLE_COLUMNS, "hidden h-10 items-center bg-[#1d172b] min-[720px]:grid")} role="row">
+          <span className={monoLabelHead} role="columnheader">DOCUMENT</span>
+          <span className={monoLabelHead} role="columnheader">STATUS</span>
+          <span className={cn(monoLabelHead, "justify-self-end")} role="columnheader">STUDY GUIDE</span>
         </div>
         {shown.map((document) => (
           <GuideRow key={document.document_id} document={document} />
         ))}
         {shown.length === 0 && (
-          <p className="db-table-empty" role="row">
+          <p className="border-t border-db-border p-[18px] text-[13px] text-db-muted" role="row">
             <span role="cell">No study guides match “{query.trim()}”.</span>
           </p>
         )}
@@ -126,42 +154,48 @@ function GuideLibrary() {
 function GuideRow({ document }: { document: MyDocument }) {
   const ready = document.status === "processed";
   return (
-    <div className="db-table-row" role="row">
-      <div className="db-document" role="cell">
-        <span className="db-icon-tile db-icon-tile-doc">
+    <div
+      className={cn(
+        TABLE_COLUMNS,
+        "grid items-center border-t border-db-border py-3.5 nth-2:max-[719px]:border-t-0 min-[720px]:min-h-[76px] min-[720px]:py-0",
+      )}
+      role="row"
+    >
+      <div className="col-span-2 flex min-w-0 items-center gap-3 min-[720px]:col-span-1" role="cell">
+        <span className={cn(iconTile, "size-9 rounded-lg")}>
           <FileText size={17} aria-hidden="true" />
         </span>
-        <span className="db-document-labels">
-          <span className="db-document-title">{documentTitle(document.filename)}</span>
-          <span className="db-document-file">{document.filename}</span>
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="truncate text-[14px] leading-[1.3] font-semibold">{documentTitle(document.filename)}</span>
+          <span className="truncate text-[12px] leading-[1.3] text-db-muted">{document.filename}</span>
         </span>
       </div>
       <div role="cell">
         {ready ? (
-          <span className="db-status db-status-ready">
+          <span className={cn(STATUS, "bg-[#1a302d] text-[#9de2c8]")}>
             <Check size={13} aria-hidden="true" />
             <span>Ready</span>
           </span>
         ) : (
-          <span className="db-status db-status-pending">
+          <span className={cn(STATUS, "bg-[#262033] text-[#cfc8e0]")}>
             <CircleDashed size={13} aria-hidden="true" />
             <span>Not processed</span>
           </span>
         )}
       </div>
-      <div className="db-cell-action" role="cell">
+      <div className="justify-self-end" role="cell">
         {ready ? (
           <Link
             to="/documents/$documentId"
             params={{ documentId: document.document_id }}
-            className="db-button-row"
+            className={rowButton}
           >
             <span>Open guide</span>
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
         ) : (
           // The upload page finds the problems; uploading the same file again reuses this deck.
-          <Link to="/upload" className="db-button-row">
+          <Link to="/upload" className={rowButton}>
             <span>Upload again</span>
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
@@ -173,15 +207,18 @@ function GuideRow({ document }: { document: MyDocument }) {
 
 function LibraryMessage({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
   return (
-    <div className="db-empty" role="status">
-      <span className="db-icon-tile db-icon-tile-large">
+    <div
+      className="flex min-h-[88px] flex-wrap items-center gap-[13px] rounded-[10px] border border-db-border bg-db-surface px-[18px] py-4"
+      role="status"
+    >
+      <span className={cn(iconTile, "size-[38px] rounded-lg")}>
         <FolderOpen size={18} aria-hidden="true" />
       </span>
-      <div className="db-empty-copy">
-        <p className="db-empty-title">{title}</p>
+      <div className="flex flex-[1_1_220px] flex-col gap-1 text-[13px] text-db-muted">
+        <p className="text-[14px] font-semibold text-db-text">{title}</p>
         <p>{detail}</p>
       </div>
-      {action && <div className="db-empty-action">{action}</div>}
+      {action && <div className="ml-auto flex-none">{action}</div>}
     </div>
   );
 }

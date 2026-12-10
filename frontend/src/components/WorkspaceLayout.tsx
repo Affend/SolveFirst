@@ -21,10 +21,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { cn } from "cn";
 import { signOut } from "../supabase";
 import { fullName, useAuth } from "../useAuth";
-import "../ui.css";
-import "../dashboard.css";
+import { monoLabelMuted } from "./workspace-ui";
 
 export type WorkspacePage = "dashboard" | "study-guides" | "sample-decks";
 
@@ -34,22 +34,38 @@ interface WorkspaceLayoutProps {
   children: ReactNode;
 }
 
+/** The page title and a short line under it, at the top of every workspace screen. */
+export function PageIntro({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-[7px]">
+      <h1 className="text-[30px] leading-[1.2] font-bold tracking-[-0.036em] min-[900px]:text-[36px]">{title}</h1>
+      <p className="text-[14px] text-db-muted">{children}</p>
+    </div>
+  );
+}
+
 /** The sidebar, breadcrumb and page frame shared by the workspace screens. */
 export function WorkspaceLayout({ current, title, children }: WorkspaceLayoutProps) {
   return (
-    <div className="dashboard workspace-ui">
+    // --db-gutter is the side padding. Phones: a top bar. From 900px: a fixed column on the left.
+    <div
+      data-workspace
+      className="relative z-0 min-h-screen overflow-x-clip bg-db-bg font-inter text-[16px] leading-normal text-db-text [--db-gutter:20px] min-[900px]:flex min-[900px]:[--db-gutter:36px]"
+    >
       <WorkspaceSidebar current={current} />
-      <div className="db-main">
-        <header className="db-header">
-          <nav className="db-breadcrumb" aria-label="Breadcrumb">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex min-h-[52px] items-center border-b border-db-border px-(--db-gutter) min-[900px]:min-h-[66px]">
+          <nav className="flex items-center gap-2.5 text-[13px] text-db-muted" aria-label="Breadcrumb">
             <span>Workspace</span>
             <ChevronRight size={14} aria-hidden="true" />
-            <span className="db-breadcrumb-current" aria-current="page">
+            <span className="font-semibold text-db-text" aria-current="page">
               {title}
             </span>
           </nav>
         </header>
-        <main className="db-content">{children}</main>
+        <main className="flex w-full max-w-[1240px] flex-col gap-6 px-(--db-gutter) pt-6 pb-8 min-[900px]:pt-[31px] min-[900px]:pb-7">
+          {children}
+        </main>
       </div>
     </div>
   );
@@ -62,28 +78,41 @@ const NAV_ITEMS: { page: WorkspacePage; to: `/${WorkspacePage}`; icon: LucideIco
 ];
 
 function WorkspaceSidebar({ current }: { current: WorkspacePage }) {
-
   return (
-    <aside className="db-sidebar">
-      <div className="db-sidebar-top">
-        <Link to="/" className="db-wordmark" aria-label="SolveFirst home">
-          <span className="db-brand-tile">
+    <aside className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-db-border bg-db-sidebar px-(--db-gutter) pt-3.5 pb-2.5 min-[900px]:sticky min-[900px]:top-0 min-[900px]:flex min-[900px]:h-screen min-[900px]:flex-[0_0_232px] min-[900px]:min-w-0 min-[900px]:flex-col min-[900px]:items-stretch min-[900px]:justify-between min-[900px]:gap-4 min-[900px]:border-r min-[900px]:border-b-0 min-[900px]:px-4 min-[900px]:pt-6 min-[900px]:pb-[18px]">
+      {/* On phones this wrapper vanishes, so the wordmark and the nav sit in the top bar's grid. */}
+      <div className="contents min-[900px]:flex min-[900px]:flex-col min-[900px]:gap-[31px]">
+        <Link
+          to="/"
+          className="col-start-1 row-start-1 flex items-center gap-2.5 justify-self-start min-[900px]:px-2"
+          aria-label="SolveFirst home"
+        >
+          <span className="grid size-[34px] place-items-center rounded-[9px] bg-db-primary text-db-text">
             <Layers size={19} aria-hidden="true" />
           </span>
-          <span className="db-product-name">SolveFirst</span>
+          <span className="text-[21px] font-bold tracking-[-0.033em]">SolveFirst</span>
         </Link>
-        <nav className="db-nav" aria-label="Workspace">
-          <p className="db-mono-label db-nav-caption">WORKSPACE</p>
+        <nav
+          className="col-span-2 row-start-2 flex gap-1 overflow-x-auto [scrollbar-width:none] min-[900px]:flex-col min-[900px]:gap-[7px] min-[900px]:overflow-visible"
+          aria-label="Workspace"
+        >
+          <p className={cn(monoLabelMuted, "hidden px-2.5 pb-[5px] min-[900px]:block")}>WORKSPACE</p>
           {NAV_ITEMS.map(({ page, to, icon: Icon, label }) => {
             const active = page === current;
             return (
               <Link
                 key={label}
                 to={to}
-                className={active ? "db-nav-link is-active" : "db-nav-link"}
+                className={cn(
+                  "flex h-[42px] flex-none items-center gap-[11px] rounded-lg px-2.5 text-[14px]",
+                  active
+                    ? "bg-db-tile font-semibold text-db-accent"
+                    : "font-medium text-db-muted hover:text-db-text",
+                )}
                 aria-current={active ? "page" : undefined}
               >
-                <Icon size={17} aria-hidden="true" />
+                {/* Phones have no room for the icons: the three labels alone fit a 390px screen. */}
+                <Icon size={17} aria-hidden="true" className="hidden flex-none min-[480px]:block" />
                 <span>{label}</span>
               </Link>
             );
@@ -102,22 +131,25 @@ function AccountMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="db-account">
+      <DropdownMenuTrigger className="group/account col-start-2 row-start-1 flex min-w-0 cursor-pointer items-center gap-2.5 p-0 text-left text-db-muted min-[900px]:border-t min-[900px]:border-db-border min-[900px]:px-[7px] min-[900px]:pt-3.5">
         <Avatar className="size-[34px]">
-          <AvatarFallback className="text-(--db-accent)">
+          <AvatarFallback className="text-db-accent">
             <UserRound size={16} aria-hidden="true" />
           </AvatarFallback>
         </Avatar>
-        <span className="db-account-identity">
-          <span className="db-account-name">{user ? fullName(user) : "Guest"}</span>
-          <span className="db-account-state">{user ? "Signed in" : "Not signed in"}</span>
+        {/* On phones only the avatar shows. The button still has the account name for screen readers. */}
+        <span className="sr-only flex min-w-0 flex-1 flex-col gap-1 min-[900px]:not-sr-only min-[900px]:whitespace-nowrap">
+          <span className="truncate text-[13px] leading-[1.3] font-semibold text-db-text group-hover/account:text-db-accent group-data-[state=open]/account:text-db-accent">
+            {user ? fullName(user) : "Guest"}
+          </span>
+          <span className="text-[11px] leading-[1.3]">{user ? "Signed in" : "Not signed in"}</span>
         </span>
-        <ChevronsUpDown size={14} aria-hidden="true" />
+        <ChevronsUpDown size={14} aria-hidden="true" className="hidden min-[900px]:block min-[900px]:flex-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"
         align="end"
-        className="workspace-ui w-56 min-[900px]:w-(--radix-dropdown-menu-trigger-width)"
+        className="w-56 min-[900px]:w-(--radix-dropdown-menu-trigger-width)"
       >
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="truncate text-sm font-semibold">{user ? fullName(user) : "Guest"}</span>

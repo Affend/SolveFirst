@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 
 interface LayoutProps {
   children: ReactNode;
@@ -8,19 +9,30 @@ interface LayoutProps {
 
 /** The header, page frame and footer shared by every screen. */
 export function Layout({ children, wide = false }: LayoutProps) {
-  const container = wide ? "container container-wide" : "container";
+  const container = cn("mx-auto w-full px-4", wide ? "max-w-[1280px]" : "max-w-[1000px]");
   return (
     <>
-      <header className="site-header">
-        <div className={`${container} header-inner`}>
-          <Link to="/" className="brand" aria-label="SolveFirst home">
+      {/* The glowing background: three blurred color spots behind everything, slowly drifting. */}
+      <div
+        aria-hidden="true"
+        className="app-glow-bg pointer-events-none fixed -inset-[10%] -z-10 animate-app-drift motion-reduce:animate-none"
+      />
+      <header className="border-b border-app-border bg-[rgb(7_10_20/0.55)] backdrop-blur-[10px]">
+        <div className={cn(container, "flex h-16 items-center")}>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 text-[1.25rem] font-extrabold tracking-[-0.01em] text-app-text no-underline"
+            aria-label="SolveFirst home"
+          >
             <BrandMark />
             <span>SolveFirst</span>
           </Link>
         </div>
       </header>
-      <main className={`${container} page`}>{children}</main>
-      <footer className={`${container} site-footer`}>SolveFirst · Built for STACK 2026</footer>
+      <main className={cn(container, "pt-8 pb-12")}>{children}</main>
+      <footer className={cn(container, "pt-2 pb-6 text-center text-[0.85rem] text-app-muted")}>
+        SolveFirst · Built for STACK 2026
+      </footer>
     </>
   );
 }
@@ -28,7 +40,7 @@ export function Layout({ children, wide = false }: LayoutProps) {
 /** Our logo: three rising bars, for "step by step". */
 function BrandMark() {
   return (
-    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+    <svg className="size-8" viewBox="0 0 32 32" aria-hidden="true">
       <defs>
         <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#4f7cff" />

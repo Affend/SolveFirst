@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { processDocument, toApiError } from "../../../api";
+import { buttonClass } from "../../../components/buttonStyles";
 import { ErrorBox } from "../../../components/ErrorBox";
 import { Layout } from "../../../components/Layout";
 import { SampleBadge } from "../../../components/SampleBadge";
-import { ElapsedTime, StatusCard } from "../../../components/StatusCard";
+import { ElapsedTime, Spinner, StatusCard } from "../../../components/StatusCard";
 import { countAiDerived, plural, problemPage } from "../../../format";
 import { useProblems } from "../../../useProblems";
 
@@ -41,8 +42,8 @@ function ProblemListPage() {
   if (state.status === "loading") {
     return (
       <Layout>
-        <div className="narrow status" role="status">
-          <span className="spinner" aria-hidden="true" />
+        <div className="mx-auto flex max-w-[780px] items-center gap-3" role="status">
+          <Spinner />
           <p>Loading problems…</p>
         </div>
       </Layout>
@@ -53,16 +54,20 @@ function ProblemListPage() {
     const { status, message } = state.error;
     return (
       <Layout>
-        <div className="narrow">
+        <div className="mx-auto max-w-[780px]">
           {status === 409 ? (
-            <div className="notice">
-              <p>This deck hasn't been processed yet. Upload it again to find its problems.</p>
-              <Link to="/upload">Go to upload</Link>
+            <div className="app-notice">
+              <p className="mb-3">This deck hasn't been processed yet. Upload it again to find its problems.</p>
+              <Link to="/upload" className="app-link">
+                Go to upload
+              </Link>
             </div>
           ) : status === 404 || status === 422 ? (
-            <div className="notice">
-              <p>We couldn't find this slide deck.</p>
-              <Link to="/upload">Upload a deck</Link>
+            <div className="app-notice">
+              <p className="mb-3">We couldn't find this slide deck.</p>
+              <Link to="/upload" className="app-link">
+                Upload a deck
+              </Link>
             </div>
           ) : (
             <ErrorBox message={message} onRetry={retry} />
@@ -75,57 +80,59 @@ function ProblemListPage() {
   const { data } = state;
   return (
     <Layout>
-      <div className="narrow">
-        <p className="eyebrow">Slide deck</p>
-        <h1 className="deck-title">{data.filename}</h1>
+      <div className="mx-auto max-w-[780px]">
+        <p className="app-eyebrow">Slide deck</p>
+        <h1 className="app-h1 mb-3 [word-break:break-word]">{data.filename}</h1>
 
-        <div className="deck-actions">
+        <div className="mb-4 flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[0.9rem]">
           {data.is_sample && <SampleBadge />}
-          {data.model_name && <span className="muted">Found with {data.model_name}</span>}
+          {data.model_name && <span className="text-app-muted">Found with {data.model_name}</span>}
           {/* Samples are fixed demo results, so they can't be run again. */}
           {!data.is_sample && rerun.status !== "running" && (
-            <button type="button" className="button button-small" onClick={findProblemsAgain}>
+            <button type="button" className={buttonClass({ small: true })} onClick={findProblemsAgain}>
               Find problems again
             </button>
           )}
         </div>
 
         {rerun.status === "running" && (
-          <StatusCard title="Finding the problems again…">
+          <StatusCard title="Finding the problems again…" className="mb-4">
             This usually takes 1–3 minutes. The current results stay until the new ones are ready.
             Time so far: <ElapsedTime startedAt={rerun.startedAt} />
           </StatusCard>
         )}
-        {rerun.status === "error" && <ErrorBox message={rerun.message} />}
+        {rerun.status === "error" && <ErrorBox message={rerun.message} className="mb-4" />}
 
         {data.problems.length === 0 ? (
-          <div className="notice">
-            <p>{data.message}</p>
-            <Link to="/upload">Upload another deck</Link>
+          <div className="app-notice">
+            <p className="mb-3">{data.message}</p>
+            <Link to="/upload" className="app-link">
+              Upload another deck
+            </Link>
           </div>
         ) : (
           <>
-            <p className="muted">
+            <p className="mb-3 text-app-muted">
               Found {plural(data.problems.length, "example problem")} in this deck. Open one to see
               its solution step by step.
             </p>
-            <ol className="problem-list">
+            <ol className="mt-6 grid gap-3">
               {data.problems.map((problem) => {
                 const page = problemPage(problem);
                 const aiCount = countAiDerived(problem);
                 return (
                   <li key={problem.id}>
                     <Link
-                      className="problem-card"
+                      className="app-link-card"
                       to="/documents/$documentId/problems/$problemId"
                       params={{ documentId, problemId: String(problem.id) }}
                     >
-                      <span className="eyebrow">Problem {problem.position}</span>
-                      <span className="problem-title">{problem.title}</span>
-                      <span className="problem-meta">
-                        {page !== null && <span className="page-tag">Page {page}</span>}
+                      <span className="app-eyebrow">Problem {problem.position}</span>
+                      <span className="mb-2 block text-[1.15rem] font-bold">{problem.title}</span>
+                      <span className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-[0.9rem] text-app-muted">
+                        {page !== null && <span className="font-bold text-app-link">Page {page}</span>}
                         <span>{plural(problem.steps.length, "step")}</span>
-                        {aiCount > 0 && <span className="ai-count">{aiCount} AI-derived</span>}
+                        {aiCount > 0 && <span className="font-bold text-app-ai">{aiCount} AI-derived</span>}
                       </span>
                     </Link>
                   </li>

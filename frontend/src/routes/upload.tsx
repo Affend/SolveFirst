@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
 import { getSamples, processDocument, toApiError, uploadDocument } from "../api";
+import { buttonClass } from "../components/buttonStyles";
 import { ErrorBox } from "../components/ErrorBox";
 import { Layout } from "../components/Layout";
 import { SampleBadge } from "../components/SampleBadge";
@@ -16,6 +18,9 @@ type Stage =
   | { name: "done"; documentId: string; fileName: string; problemCount: number; warning: string | null }
   // documentId is set when the upload worked but processing failed, so "Try again" skips the upload.
   | { name: "error"; message: string; documentId: string | null };
+
+// A centered panel under the heading: progress, result or error.
+const HERO_PANEL = "mx-auto w-[min(100%,560px)] text-left";
 
 export const Route = createFileRoute("/upload")({ component: UploadPage });
 
@@ -98,15 +103,20 @@ function UploadPage() {
   return (
     <Layout>
       <section
-        className={isDragging ? "hero is-dragging" : "hero"}
+        className={cn(
+          "relative rounded-[28px] border-2 border-dashed px-3 pt-10 pb-8 text-center transition-[border-color,background-color] duration-150 min-[720px]:px-6 min-[720px]:pt-16 min-[720px]:pb-12",
+          isDragging ? "border-app-accent bg-[rgb(79_124_255/0.08)]" : "border-transparent",
+        )}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        <h1>
-          Learn from your slides, <span className="gradient-text">step by step</span>
+        <h1 className="mb-4 text-[clamp(2.1rem,7vw,3.6rem)] leading-[1.2] font-extrabold tracking-[-0.03em]">
+          Learn from your slides,{" "}
+          {/* nowrap: keep "step by step" on one line */}
+          <span className="bg-brand-gradient bg-clip-text whitespace-nowrap text-transparent">step by step</span>
         </h1>
-        <p className="hero-sub">
+        <p className="mx-auto mb-9 max-w-[640px] text-[clamp(1.05rem,2.6vw,1.3rem)] text-app-muted">
           Upload your lecturer's slide deck. SolveFirst finds the example problems already in it and
           explains each one, with every step linked to its slide.
         </p>
@@ -115,7 +125,7 @@ function UploadPage() {
           ref={fileInput}
           type="file"
           accept=".pdf,application/pdf"
-          className="visually-hidden"
+          className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
           onChange={onFileChosen}
@@ -123,21 +133,25 @@ function UploadPage() {
 
         {stage.name === "idle" && (
           <>
-            <button type="button" className="select-button" onClick={chooseFile}>
+            <button
+              type="button"
+              className="w-[min(100%,420px)] cursor-pointer rounded-[18px] border-0 bg-brand-gradient px-8 py-[22px] text-[1.35rem] font-bold text-white shadow-glow transition-[translate,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-glow-lg"
+              onClick={chooseFile}
+            >
               Select PDF file
             </button>
-            <p className="drop-hint">or drop PDF here</p>
+            <p className="mt-3.5 text-app-muted">or drop PDF here</p>
           </>
         )}
 
         {stage.name === "uploading" && (
-          <div className="hero-panel">
+          <div className={HERO_PANEL}>
             <StatusCard title={`Uploading ${stage.fileName}…`} />
           </div>
         )}
 
         {stage.name === "processing" && (
-          <div className="hero-panel">
+          <div className={HERO_PANEL}>
             <StatusCard title="Finding example problems in your slides…">
               This usually takes 1–3 minutes. Please keep this page open. Time so far:{" "}
               <ElapsedTime startedAt={stage.startedAt} />
@@ -146,25 +160,28 @@ function UploadPage() {
         )}
 
         {stage.name === "done" && (
-          <div className="hero-panel success-box" role="status">
-            <p>
-              <strong>
+          <div
+            className={cn(HERO_PANEL, "rounded-card border border-app-success-border bg-app-success-soft p-[18px]")}
+            role="status"
+          >
+            <p className="mb-3">
+              <strong className="text-app-success">
                 {stage.problemCount > 0
                   ? `Done! Found ${plural(stage.problemCount, "example problem")}.`
                   : "Done. No example problems were found in this deck."}
               </strong>
             </p>
-            <p className="muted">{stage.fileName}</p>
-            {stage.warning && <p className="muted">{stage.warning}</p>}
-            <div className="button-row">
+            <p className="mb-3 text-app-muted">{stage.fileName}</p>
+            {stage.warning && <p className="mb-3 text-app-muted">{stage.warning}</p>}
+            <div className="flex flex-wrap justify-center gap-2.5">
               <button
                 type="button"
-                className="button button-primary"
+                className={buttonClass({ primary: true })}
                 onClick={() => navigate({ to: "/documents/$documentId", params: { documentId: stage.documentId } })}
               >
                 See the problems
               </button>
-              <button type="button" className="button" onClick={chooseFile}>
+              <button type="button" className={buttonClass()} onClick={chooseFile}>
                 Upload another deck
               </button>
             </div>
@@ -172,39 +189,39 @@ function UploadPage() {
         )}
 
         {stage.name === "error" && (
-          <div className="hero-panel">
+          <div className={HERO_PANEL}>
             <ErrorBox
               message={stage.message}
               onRetry={file ? () => void findProblems(file, stage.documentId) : undefined}
             />
-            <div className="button-row">
-              <button type="button" className="button" onClick={chooseFile}>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              <button type="button" className={buttonClass()} onClick={chooseFile}>
                 Choose another file
               </button>
             </div>
           </div>
         )}
 
-        {isDragging && <p className="drop-overlay">Drop your PDF to start</p>}
+        {isDragging && <p className="mt-4 font-bold text-app-link">Drop your PDF to start</p>}
       </section>
 
       {samples.length > 0 && (
-        <section className="samples" aria-labelledby="samples-title">
-          <h2 id="samples-title">No PDF at hand? Try a sample</h2>
-          <p className="muted">
+        <section className="mt-8" aria-labelledby="samples-title">
+          <h2 id="samples-title" className="mb-3 text-[1.1rem] leading-[1.2] font-bold">No PDF at hand? Try a sample</h2>
+          <p className="mb-3 text-app-muted">
             These decks were processed earlier. Their results are stored, so they open instantly,
             without calling the AI.
           </p>
-          <ul className="sample-list">
+          <ul className="mt-4 grid gap-3 min-[720px]:grid-cols-[repeat(auto-fill,minmax(280px,1fr))]">
             {samples.map((sample) => (
               <li key={sample.document_id}>
                 <Link
-                  className="problem-card sample-card"
+                  className="app-link-card"
                   to="/documents/$documentId"
                   params={{ documentId: sample.document_id }}
                 >
-                  <span className="problem-title">{sample.filename}</span>
-                  <span className="problem-meta">
+                  <span className="mb-2 block text-[1.15rem] font-bold">{sample.filename}</span>
+                  <span className="mb-2.5 flex flex-wrap gap-x-3.5 gap-y-1.5 text-[0.9rem] text-app-muted">
                     <span>{plural(sample.problem_count, "example problem")}</span>
                     <span>{plural(sample.page_count, "page")}</span>
                   </span>
@@ -216,21 +233,21 @@ function UploadPage() {
         </section>
       )}
 
-      <ol className="how-it-works" aria-label="How SolveFirst works">
-        <li className="how-step">
-          <span className="how-number">1</span>
-          <h3>Upload your slides</h3>
-          <p>Any lecture deck saved as a PDF.</p>
+      <ol className="mt-6 grid gap-3 min-[720px]:mt-10 min-[720px]:grid-cols-[repeat(3,1fr)]" aria-label="How SolveFirst works">
+        <li className="app-card px-5 py-[18px]">
+          <span className="app-number inline-grid">1</span>
+          <h3 className="mt-2.5 mb-1 text-[1.05rem] font-bold">Upload your slides</h3>
+          <p className="text-[0.95rem] text-app-muted">Any lecture deck saved as a PDF.</p>
         </li>
-        <li className="how-step">
-          <span className="how-number">2</span>
-          <h3>We find the examples</h3>
-          <p>Only problems already in the slides. Nothing is invented.</p>
+        <li className="app-card px-5 py-[18px]">
+          <span className="app-number inline-grid">2</span>
+          <h3 className="mt-2.5 mb-1 text-[1.05rem] font-bold">We find the examples</h3>
+          <p className="text-[0.95rem] text-app-muted">Only problems already in the slides. Nothing is invented.</p>
         </li>
-        <li className="how-step">
-          <span className="how-number">3</span>
-          <h3>Learn step by step</h3>
-          <p>Every step links to its slide. AI-filled steps are clearly labeled.</p>
+        <li className="app-card px-5 py-[18px]">
+          <span className="app-number inline-grid">3</span>
+          <h3 className="mt-2.5 mb-1 text-[1.05rem] font-bold">Learn step by step</h3>
+          <p className="text-[0.95rem] text-app-muted">Every step links to its slide. AI-filled steps are clearly labeled.</p>
         </li>
       </ol>
     </Layout>
