@@ -91,7 +91,9 @@ turns it off. See "Which model" below for the measured difference.
 |---|---|
 | `app/main.py` | The endpoints, CORS, and the error handlers |
 | `app/config.py` | Reads `.env` once (secrets are never printed) |
-| `app/database.py` | TiDB connection with SSL, same setup as `test_tidb.py` |
+| `app/database.py` | TiDB connection (SSL for TiDB Cloud, same setup as `test_tidb.py`) |
+| `app/pdf_store.py` | Keeps the uploaded PDFs in the S3 bucket, with `uploads/` as a disk cache |
+| `compose.dev.yml` | Local TiDB and RustFS (S3) for development, all on Alpine images |
 | `app/models.py` | The four tables: `documents`, `pages`, `problems`, `steps` |
 | `app/schemas.py` | JSON shapes: what Gemini must return, and what our API returns |
 | `app/pdf_text.py` | Checks the file is a real PDF, extracts text per page, renders a page as an image |
@@ -120,7 +122,10 @@ turns it off. See "Which model" below for the measured difference.
 
    - `GEMINI_API_KEY`: from Google AI Studio. `GEMINI_MODEL`: a model name from the Gemini
      models list (the code never hardcodes it).
-   - `TIDB_*`: from the **Connect** dialog of your TiDB Cloud cluster.
+   - `TIDB_*` and `S3_*`: the template has the values for the local services from
+     `compose.dev.yml` (see "Local TiDB and S3 in Docker" below). For TiDB Cloud, use the
+     values from its **Connect** dialog and remove `TIDB_SSL=false`. For AWS S3, leave
+     `S3_ENDPOINT_URL` empty.
    - `TIDB_CA_PATH` (optional): leave it empty, and the backend uses the certificates from the
      `certifi` package, which include ISRG Root X1, the one TiDB Cloud uses. To use a file
      instead, download <https://letsencrypt.org/certs/isrgrootx1.pem> into a `certs` folder and
@@ -134,6 +139,35 @@ turns it off. See "Which model" below for the measured difference.
    python test_tidb.py
    python test_gemini.py
    ```
+
+## Local TiDB and S3 in Docker
+
+`compose.dev.yml` starts two services for development. Both run on Alpine Linux:
+
+| Service | Address | What it is |
+|---|---|---|
+| `tidb` | `127.0.0.1:4000` (MySQL protocol) | TiDB v8.5.8 in one process (`unistore`). PingCAP publishes TiDB only on Rocky Linux, so `docker/tidb/Dockerfile` copies `tidb-server` into Alpine. |
+| `rustfs` | `http://localhost:9000` (S3 API), `http://localhost:9001` (web console) | RustFS, an S3-compatible file store. It creates the bucket `solvefirst` at startup. |
+
+1. Start the services. The first start builds the TiDB image:
+
+   ```powershell
+   docker compose -f compose.dev.yml up -d --build --wait
+   ```
+
+   With moon: `moon run backend:services-up`. `moon run dev` and `moon run backend:api` also
+   start them first.
+
+2. Use the `TIDB_*` and `S3_*` values from `.env.example` in your `.env`.
+
+3. Stop the services with `docker compose -f compose.dev.yml down`. The data stays in Docker
+   volumes.
+
+Warning: `docker compose -f compose.dev.yml down -v` deletes the local database and all uploaded
+PDFs.
+
+The login values (`solvefirst` / `solvefirst`, `solvefirst` / `solvefirst-dev-secret`) are for
+development only. `docker/tidb/init.sql` creates the database and its user on the first start.
 
 ## Run locally
 
@@ -241,7 +275,10 @@ otherwise `python` from your PATH (for example the Miniforge `solvefirst` enviro
 
 ```
 moon run backend:install    # creates .venv and installs requirements.txt
-moon run backend:dev        # uvicorn on port 8000, restarts on .py and .env changes
+moon run dev                # everything: TiDB + RustFS, then the API (8000) and the web app (5173)
+moon run backend:services-up    # local TiDB and RustFS (S3) in Docker, waits until healthy
+moon run backend:services-down  # stops them; the data stays in Docker volumes
+moon run backend:api        # starts the services, then uvicorn on port 8000 (restarts on .py and .env changes)
 moon run backend:test       # pytest
 moon run frontend:dev       # Vite on port 5173 (run `bun install` in frontend/ once)
 moon run frontend:lint
@@ -249,8 +286,10 @@ moon run frontend:build     # tsc + vite build, cached
 moon run :test              # a task name with ":" runs it in every project that has it
 ```
 
-`moon run :dev` starts nothing useful on its own for a first run: run `backend:dev` and
-`frontend:dev` in two terminals (or `moon run backend:dev frontend:dev`).
+`moon run dev` runs `backend:dev`, because `.moon/workspace.yml` sets `backend` as the default
+project. Stop everything with Ctrl+C. The Docker services keep running: stop them with
+`moon run services-down`. To run the API and the web app in two terminals, use
+`moon run backend:api` and `moon run frontend:dev`.
 
 ## Demo samples
 
@@ -273,8 +312,9 @@ python -m app.samples add <document id>
 python -m app.samples remove <document id>
 ```
 
-`<document id>` is the id in the web address (`/documents/<document id>`). Local and deployed
-servers share the same TiDB, so a sample you add locally appears on the live site too.
+`<document id>` is the id in the web address (`/documents/<document id>`). A sample is stored in
+the TiDB that `.env` points to: with the local TiDB it stays local, with the deployed TiDB it
+appears on the live site too.
 
 Samples are **read-only**: `process?force=true` on a sample answers 409, and the web app hides
 **Find problems again** for them, so nobody can spend quota on them or overwrite them during the
@@ -306,7 +346,9 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
    |---|---|---|
    | `GEMINI_API_KEY`, `GEMINI_MODEL` | api | as in your `.env` |
    | `GEMINI_FALLBACK_MODEL`, `GEMINI_FALLBACK_THINKING_LEVEL` | api | as in your `.env` (e.g. `gemini-3.5-flash-lite`, `high`) |
-   | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | as in your `.env` |
+   | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | from the TiDB Cloud **Connect** dialog |
+   | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | api | your production bucket and its access key |
+   | `S3_ENDPOINT_URL` | api | empty for AWS S3; the S3 address of any other S3-compatible service |
    | `FRONTEND_ORIGINS` | api | the web app's address, e.g. `https://solvefirst-web.onrender.com` |
    | `VITE_API_URL` | web | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
    | `SUPABASE_URL` | api | the Supabase project address, e.g. `https://abcd1234.supabase.co` |
@@ -363,12 +405,13 @@ ORDER BY s.problem_id, s.step_number;
 | Unknown document id | 404 | Document not found. |
 | Problems requested before processing | 409 | Not processed yet. Call POST …/process first. |
 | Re-processing (`force=true`) a demo sample | 409 | Samples are stored results and can't be re-processed. |
-| The PDF is missing both in TiDB and in `uploads/` | 410 | Upload the file again. |
+| The PDF is missing both in the S3 bucket and in `uploads/` | 410 | Upload the file again. |
 | Gemini quota or rate limit (backup model too, if set) | 429 | Gemini quota exceeded, with Google's limit and wait time, e.g. "Limit: 20 requests per day on Free Tier. Try again in 15h6m4s." |
 | Gemini overloaded (Google-side 500/503; backup model too, if set) | 503 | Gemini is overloaded right now … |
 | Gemini took longer than `GEMINI_TIMEOUT_SECONDS` (default 180) | 504 | Gemini took too long to respond. |
 | Gemini rejected the API key, or sent an answer that does not match the schema | 502 | … |
 | TiDB unreachable or login rejected | 503 | Database is unreachable … |
+| S3 bucket unreachable, missing, or login rejected | 503 | File storage is unreachable … |
 
 If Gemini fails, the document stays `uploaded` and you can simply run `/process` again.
 
@@ -416,11 +459,13 @@ if `GEMINI_MODEL` itself is a lite model.
 pytest
 ```
 
-Runs 49 offline tests for the quote check, the PDF helpers, the Gemini schema and options (thinking
-level, backup model), PDF pieces, public ids and the upload size limit. Nothing connects to Gemini
-or TiDB, but some tests import the app, so `GEMINI_API_KEY`, `GEMINI_MODEL` and the `TIDB_*`
-variables (`TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE`) must exist,
-in `.env` or as environment variables. Dummy values are fine; `TIDB_PORT` must be a number.
+Runs the offline tests for the quote check, the PDF helpers, the PDF storage, the Gemini schema
+and options (thinking level, backup model), public ids and the upload size limit. Nothing connects
+to Gemini, TiDB or S3 (the tests use an in-memory bucket), but some tests import the app, so
+`GEMINI_API_KEY`, `GEMINI_MODEL`, the `TIDB_*` variables (`TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`,
+`TIDB_PASSWORD`, `TIDB_DATABASE`) and the `S3_*` variables (`S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`) must exist, in `.env` or as environment variables. Dummy values are fine;
+`TIDB_PORT` must be a number.
 
 ## AI assistance
 
@@ -450,10 +495,14 @@ in `.env` or as environment variables. Dummy values are fine; `TIDB_PORT` must b
 - **Internal ids can jump (1, then 30001).** TiDB gives each of its servers a block of ids to
   hand out, so ids are unique and increasing but not consecutive. That is normal TiDB behavior.
   Web addresses never show these numbers; they use the random `public_id`.
-- **PDFs are stored in TiDB, not only on disk.** Free hosting servers wipe their disk on every
-  restart and sleep. Each PDF is saved in the `document_files` table in pieces of 2 MB (a TiDB
-  row must stay under 6 MB). `uploads/` is only a cache: if a file is missing, `app/pdf_store.py`
-  rebuilds it from TiDB.
+- **PDFs are stored in an S3 bucket, not only on disk.** Free hosting servers wipe their disk on
+  every restart and sleep. Each PDF is one object, `pdfs/<sha256>.pdf`, so identical uploads
+  share one file. `uploads/` is only a cache: if a file is missing, `app/pdf_store.py` downloads
+  it again. Locally the bucket is RustFS from `compose.dev.yml`.
+- **Old PDFs move to the bucket by themselves.** Earlier versions kept each PDF in the TiDB
+  table `document_files`, in pieces of 2 MB. At startup the backend copies every PDF that is not
+  yet in the bucket from that table (or from `uploads/`). It never deletes the old rows: drop
+  `document_files` yourself once every PDF is in the bucket.
 - **Uploads are not publicly listable.** Documents are reachable only through their random
   22-character id, there is no list of uploads (only `/samples`), and no folder is served as
   static files.

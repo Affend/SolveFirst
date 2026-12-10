@@ -31,6 +31,18 @@ services:
         sync: false
       - key: TIDB_DATABASE
         sync: false
+      # The S3 bucket for the uploaded PDFs. Leave S3_ENDPOINT_URL empty for AWS S3; set it
+      # for another S3-compatible service (e.g. Cloudflare R2 or a hosted RustFS).
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
       # The web app's address, e.g. https://solvefirst-web.onrender.com (allowed by CORS).
       - key: FRONTEND_ORIGINS
         sync: false

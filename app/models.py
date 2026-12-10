@@ -1,6 +1,6 @@
 """The database tables.
 
-documents 1──* document_files (the uploaded PDF itself, in pieces of at most 2 MB)
+documents 1──* document_files (old: the PDF in pieces, from before PDFs moved to S3)
 documents 1──* pages          (the text of each PDF page, used by the quote check)
 documents 1──* problems       (example problems found in the deck)
 documents 1──* user_documents (the accounts that have this deck in "My study guides")
@@ -38,7 +38,7 @@ class Document(Base):
     # Demo samples: stored results that open instantly and can't be re-processed.
     is_sample: Mapped[bool] = mapped_column(default=False, server_default=false())
     filename: Mapped[str] = mapped_column(String(255))
-    stored_path: Mapped[str] = mapped_column(String(500))  # e.g. uploads/<sha256>.pdf
+    stored_path: Mapped[str] = mapped_column(String(500))  # disk cache, e.g. uploads/<sha256>.pdf
     # Same file uploaded twice -> same document, so we never pay Gemini twice for it.
     file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     page_count: Mapped[int]
@@ -63,7 +63,10 @@ class Document(Base):
 
 
 class DocumentFile(Base):
-    """The uploaded PDF, stored in TiDB in pieces (see app/pdf_store.py for why)."""
+    """Old storage: the uploaded PDF in TiDB, in pieces of at most 2 MB.
+
+    New uploads go to the S3 bucket (see app/pdf_store.py). The backend only reads this table,
+    to copy old PDFs into the bucket at startup."""
 
     __tablename__ = "document_files"
     __table_args__ = (UniqueConstraint("document_id", "piece"),)

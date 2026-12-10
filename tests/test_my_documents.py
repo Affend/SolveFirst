@@ -20,7 +20,6 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.auth as auth
-import app.main as main
 from app.database import Base, get_db
 from app.main import app
 from app.models import Document, Problem, UserDocument, link_first_uploaders
@@ -118,9 +117,8 @@ def upload(pdf_bytes: bytes, token: str | None):
 
 
 @pytest.fixture
-def pdf_bytes(tmp_path, monkeypatch):
-    """A small PDF. The upload's disk cache goes to tmp_path, not to the project's uploads/."""
-    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+def pdf_bytes(bucket):
+    """A small PDF. Uploads go to the in-memory bucket from conftest.py, not to RustFS or S3."""
     document = pymupdf.open()
     document.new_page().insert_text((50, 80), "Example 1: find the dynamic range")
     return document.tobytes()
@@ -192,6 +190,11 @@ def test_uploading_the_same_file_twice_lists_it_once(db, pdf_bytes):
     upload(pdf_bytes, make_token())
     upload(pdf_bytes, make_token())
     assert len(get_my_documents(make_token()).json()) == 1
+
+
+def test_upload_stores_the_pdf_in_the_bucket(db, pdf_bytes, bucket):
+    upload(pdf_bytes, None)
+    assert list(bucket.objects.values()) == [pdf_bytes]
 
 
 def test_guest_upload_is_in_no_list(db, pdf_bytes):

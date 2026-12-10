@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -25,7 +26,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import CurrentUser, optional_user, require_user
-from app.config import PROJECT_ROOT, settings
+from app.config import settings
 from app.database import Base, engine, get_db
 from app.gemini import GeminiError, extract_problems
 from app.models import (
@@ -38,7 +39,7 @@ from app.models import (
     upgrade_old_tables,
     utc_now,
 )
-from app.pdf_store import cached_pdf_path, copy_disk_pdfs_to_database, file_rows, is_stored
+from app.pdf_store import cached_pdf_path, copy_old_pdfs_to_bucket, is_stored, save_pdf
 from app.pdf_text import (
     NotAPdfError,
     PageNotFoundError,
@@ -76,11 +77,16 @@ async def lifespan(app: FastAPI):
         upgrade_old_tables(engine)  # adds columns introduced after the tables were created
         if not had_user_documents:
             link_first_uploaders(engine)  # decks uploaded before accounts had their own list
-        copy_disk_pdfs_to_database(engine)  # PDFs that so far exist only in uploads/
         logger.info("Database tables are ready.")
+        copy_old_pdfs_to_bucket(engine)  # PDFs that so far exist only in TiDB or in uploads/
     except OperationalError:
         # Start anyway so /docs still opens; endpoints will answer 503 until TiDB is back.
         logger.error("Could not reach TiDB at startup. Restart the server once it is reachable.")
+    except (BotoCoreError, ClientError) as error:
+        logger.error(
+            "Could not reach the S3 bucket at startup (%s). Old PDFs were not copied into it.",
+            type(error).__name__,
+        )
     yield
 
 
@@ -135,6 +141,17 @@ async def database_unreachable(request: Request, exc: OperationalError):
     )
 
 
+@app.exception_handler(BotoCoreError)
+@app.exception_handler(ClientError)
+async def storage_unreachable(request: Request, exc: Exception):
+    # Log only the error type: messages can contain the bucket address.
+    logger.error("S3 storage error (%s).", type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "File storage is unreachable. Check the S3 settings in .env."},
+    )
+
+
 @app.exception_handler(GeminiError)
 async def gemini_failed(request: Request, exc: GeminiError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
@@ -156,9 +173,9 @@ def get_document_or_404(db: Session, document_id: str) -> Document:
     return document
 
 
-def stored_pdf_path(db: Session, document: Document) -> Path:
-    """The uploaded PDF on disk (rebuilt from TiDB if needed), or answer 410 if it is lost."""
-    path = cached_pdf_path(db, document)
+def stored_pdf_path(document: Document) -> Path:
+    """The uploaded PDF on disk (downloaded from the bucket if needed), or answer 410 if it is lost."""
+    path = cached_pdf_path(document)
     if path is None:
         raise HTTPException(status_code=410, detail="The stored PDF file is missing. Upload the file again.")
     return path
@@ -316,7 +333,7 @@ def list_samples(db: Session = Depends(get_db)):
 def upload_document(file: UploadFile = File(..., description="A lecture slide deck as a PDF"),
                     db: Session = Depends(get_db),
                     user: CurrentUser | None = Depends(optional_user)):
-    """Upload a PDF and store it, together with its per-page text, in TiDB.
+    """Upload a PDF: the file goes to the S3 bucket, its per-page text to TiDB.
 
     Guests may upload. For a signed-in user, the deck is added to their "My study guides",
     also when the same file was uploaded before (by them or by someone else)."""
@@ -338,20 +355,16 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
             status_code=400, detail="This PDF could not be opened (password-protected, damaged, or empty)."
         )
 
-    # The cached file's name is the file's SHA-256 fingerprint, so identical uploads share one file.
+    # The file's SHA-256 fingerprint names the object in the bucket and the cached file in
+    # uploads/, so identical uploads share one file.
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     stored_path = f"uploads/{sha256}.pdf"
-    disk_path = PROJECT_ROOT / stored_path
-    if not disk_path.exists():
-        disk_path.parent.mkdir(exist_ok=True)
-        disk_path.write_bytes(pdf_bytes)
 
     existing = db.scalar(select(Document).where(Document.file_sha256 == sha256))
     if existing is not None:
         changed = False
-        if not is_stored(db, existing):  # uploaded before PDFs were kept in TiDB
-            existing.files = file_rows(pdf_bytes)
-            changed = True
+        if not is_stored(existing):  # the object was lost: the new upload replaces it
+            save_pdf(sha256, pdf_bytes)
         # Record the first signed-in uploader of a guest's upload. Samples stay ownerless.
         if user and existing.uploaded_by is None and not existing.is_sample:
             existing.uploaded_by = user.id
@@ -371,12 +384,14 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         uploaded_by=user.id if user else None,
     )
     document.pages = [Page(page_number=number, text=text) for number, text in enumerate(page_texts, start=1)]
-    document.files = file_rows(pdf_bytes)  # the PDF itself, in 2 MB pieces
+    # Upload before the database commit: a document row never points to a missing file. If the
+    # commit fails, the object stays in the bucket, and the next upload of the file reuses it.
+    save_pdf(sha256, pdf_bytes)
     db.add(document)
     if user:
         db.flush()  # gives the document its internal id for the link below
         add_to_my_documents(db, user, document)
-    db.commit()  # document, pages and PDF are saved together, or not at all
+    db.commit()  # document and pages are saved together, or not at all
     logger.info(
         "Document %s uploaded by %s: %s pages.", document.id, user.id if user else "a guest", document.page_count
     )
@@ -418,7 +433,7 @@ def process_document(
         )
 
     page_texts = [page.text for page in document.pages]
-    pdf_bytes = stored_pdf_path(db, document).read_bytes()
+    pdf_bytes = stored_pdf_path(document).read_bytes()
 
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
@@ -475,7 +490,7 @@ def get_page_image(document_id: str, page_number: int, db: Session = Depends(get
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
-        png = render_page_png(stored_pdf_path(db, document), page_number)
+        png = render_page_png(stored_pdf_path(document), page_number)
     except PageNotFoundError:
         raise HTTPException(status_code=404, detail=f"This deck has no page {page_number}.")
     # A stored PDF never changes (its file name is its fingerprint), so browsers may keep the image.

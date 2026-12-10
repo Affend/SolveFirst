@@ -1,7 +1,7 @@
-"""Offline tests for Milestone 3: PDF pieces, public ids, and the upload size limit.
+"""Offline tests for Milestone 3: public ids and the upload size limit.
 
 These import the app, so they need a .env file (or the same environment variables),
-but they never connect to TiDB or Gemini. Run with: pytest
+but they never connect to TiDB, S3 or Gemini. Run with: pytest
 """
 
 from fastapi.testclient import TestClient
@@ -9,19 +9,6 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.models import new_public_id
-from app.pdf_store import PIECE_SIZE, split_into_pieces
-
-
-def test_pdf_pieces_join_back_to_the_same_bytes():
-    data = bytes(range(256)) * (PIECE_SIZE // 256 * 2 + 10)  # a bit more than 2 pieces
-    pieces = split_into_pieces(data)
-    assert len(pieces) == 3
-    assert all(len(piece) <= PIECE_SIZE for piece in pieces)
-    assert b"".join(pieces) == data
-
-
-def test_small_pdf_is_one_piece():
-    assert split_into_pieces(b"%PDF-small") == [b"%PDF-small"]
 
 
 def test_public_ids_are_random_and_22_characters():

@@ -5,8 +5,8 @@
     python -m app.samples remove <document id>
 
 <document id> is the id in the web address: http://localhost:5173/documents/<document id>.
-Local and deployed servers use the same TiDB, so a sample added here appears on the live
-site too. Samples can't be re-processed: to update one, remove it, click "Find problems
+A sample is stored in the TiDB that .env points to: with the local TiDB from
+compose.dev.yml it stays local, with the deployed TiDB it appears on the live site too. Samples can't be re-processed: to update one, remove it, click "Find problems
 again" in the web app, then add it again.
 """
 
@@ -35,8 +35,8 @@ def set_sample(db: Session, public_id: str, is_sample: bool) -> int:
     if is_sample and document.status != "processed":
         print("This deck isn't processed yet. Process it in the web app first.")
         return 1
-    if is_sample and not is_stored(db, document):
-        print("This deck's PDF isn't stored in TiDB yet. Start the backend once, then try again.")
+    if is_sample and not is_stored(document):
+        print("This deck's PDF isn't in the S3 bucket yet. Start the backend once, then try again.")
         return 1
     document.is_sample = is_sample
     db.commit()

@@ -11,6 +11,9 @@ sqlalchemy==2.1.9
 pymysql==1.2.4
 certifi==2026.11.20   # trusted certificates for the TiDB SSL connection (no CA file needed)
 
+# File storage: uploaded PDFs live in an S3 bucket (RustFS in local development)
+boto3==1.44.22
+
 # Sign-in: checks the Supabase access token the web app sends (crypto = ES256/RS256 keys)
 pyjwt[crypto]==2.15.1
 
