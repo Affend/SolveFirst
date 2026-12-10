@@ -3,7 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw } from "lucide-react";
 import { cn } from "cn";
 import { processDocument, toApiError } from "../../../api";
-import { ElapsedTime } from "../../../components/StatusCard";
+import { ElapsedTime } from "../../../components/ElapsedTime";
+import { UploadPdfButton } from "../../../components/UploadDialog";
 import { WorkspaceLayout } from "../../../components/WorkspaceLayout";
 import { monoLabel, notice, secondaryButton, sectionHeading, textLink } from "../../../components/workspace-ui";
 import { countAiDerived, plural, problemPage } from "../../../format";
@@ -62,9 +63,7 @@ function ProblemListPage() {
             title="This deck isn't processed yet"
             detail="SolveFirst hasn't looked for problems in this deck. Upload it again to find them."
           >
-            <Link to="/upload" className={secondaryButton}>
-              Upload again
-            </Link>
+            <UploadPdfButton className={secondaryButton}>Upload again</UploadPdfButton>
           </PageMessage>
         ) : state.error.status === 404 || state.error.status === 422 ? (
           <PageMessage title="We couldn't find this slide deck" detail="It may have been removed, or the link is wrong.">

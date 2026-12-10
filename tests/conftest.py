@@ -27,6 +27,9 @@ class FakeS3:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         return {"Body": io.BytesIO(self.objects[Key])}
 
+    def delete_object(self, Bucket, Key):
+        self.objects.pop(Key, None)  # like S3: deleting a missing object is not an error
+
     def get_paginator(self, name):
         objects = self.objects
 

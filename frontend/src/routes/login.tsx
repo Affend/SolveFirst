@@ -121,7 +121,7 @@ function LoginPage() {
                 </p>
               )}
               <Link
-                to="/upload"
+                to="/dashboard"
                 className="si-focus flex cursor-pointer items-center justify-center gap-[7px] border-t border-t-[#2a2439] pt-[13px] text-[13px] font-semibold text-si-muted hover:text-si-text"
               >
                 <span>Continue as a guest</span>

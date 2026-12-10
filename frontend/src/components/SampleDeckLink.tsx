@@ -8,14 +8,14 @@ interface SampleDeckLinkProps {
   children: ReactNode;
 }
 
-/** Opens a stored sample deck. Without one (server down, sample missing), opens the upload page. */
+/** Opens a stored sample deck. Without one (server down, sample missing), opens the dashboard. */
 export function SampleDeckLink({ deck, className, children }: SampleDeckLinkProps) {
   return deck ? (
     <Link className={className} to="/documents/$documentId" params={{ documentId: deck.document_id }}>
       {children}
     </Link>
   ) : (
-    <Link className={className} to="/upload">
+    <Link className={className} to="/dashboard">
       {children}
     </Link>
   );

@@ -17,7 +17,7 @@ import { cn } from "cn";
 import { processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
 import { startProcessing } from "../processingJobs";
 import { getAccessToken } from "../supabase";
-import { ElapsedTime } from "./StatusCard";
+import { ElapsedTime } from "./ElapsedTime";
 import { primaryButton, textLink } from "./workspace-ui";
 
 // The dialog goes through these steps: file -> model -> working -> (the guide opens) or error.
@@ -44,8 +44,13 @@ const dialogButton =
   "inline-flex cursor-pointer items-center gap-2 rounded-lg bg-db-primary px-3.5 py-[11px] text-[13px] font-[650] text-db-text hover:bg-db-primary-hover";
 const quietNote = "flex items-center gap-2 text-[12px] leading-[1.45] text-db-muted [&>svg]:flex-none";
 
-/** The "Upload PDF" button of the workspace. It opens the dialog that uploads and processes a deck. */
-export function UploadPdfButton() {
+interface UploadPdfButtonProps {
+  className?: string; // the button's look; the default is the purple "Upload PDF" button
+  children?: ReactNode; // the button's content; the default is an icon and "Upload PDF"
+}
+
+/** A button that opens the dialog that uploads and processes a deck: "Upload PDF", "Upload again". */
+export function UploadPdfButton({ className = primaryButton, children }: UploadPdfButtonProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>({ name: "file", message: null });
   const isBusy = step.name === "working";
@@ -58,9 +63,13 @@ export function UploadPdfButton() {
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Trigger className={cn(primaryButton, "cursor-pointer")}>
-        <Upload size={16} aria-hidden="true" />
-        <span>Upload PDF</span>
+      <Dialog.Trigger className={cn(className, "cursor-pointer")}>
+        {children ?? (
+          <>
+            <Upload size={16} aria-hidden="true" />
+            <span>Upload PDF</span>
+          </>
+        )}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#08060fc4] data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />

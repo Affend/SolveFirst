@@ -2,7 +2,8 @@
 
 Flow:  POST /documents  ->  POST /documents/{id}/process  ->  GET /documents/{id}/problems
 The web app also loads slide images from GET /documents/{id}/pages/{n}/image,
-and the demo samples from GET /samples.
+and the demo samples from GET /samples. A signed-in user lists their decks with
+GET /me/documents and removes one with DELETE /me/documents/{id}.
 
 {id} is a document's random public id (e.g. "x7Qk2bE9..."), never the internal number,
 so nobody can list other people's uploads by counting.
@@ -39,7 +40,7 @@ from app.models import (
     upgrade_old_tables,
     utc_now,
 )
-from app.pdf_store import cached_pdf_path, copy_old_pdfs_to_bucket, is_stored, save_pdf
+from app.pdf_store import cached_pdf_path, copy_old_pdfs_to_bucket, delete_pdf, is_stored, save_pdf
 from app.pdf_text import (
     NotAPdfError,
     PageNotFoundError,
@@ -123,7 +124,7 @@ async def reject_oversized_uploads(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.frontend_origins),
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -304,6 +305,47 @@ def list_my_documents(user: CurrentUser = Depends(require_user), db: Session = D
     ]
 
 
+@app.delete("/me/documents/{document_id}", status_code=204, tags=["account"])
+def delete_my_document(document_id: str, user: CurrentUser = Depends(require_user),
+                       db: Session = Depends(get_db)):
+    """Remove a deck from the signed-in user's "My study guides".
+
+    Identical files share one stored document. When no other account has the deck in its list,
+    the document goes too: its pages, problems, steps and the PDF in the bucket. Samples stay,
+    because the demo needs them."""
+    # Lock the row, so a second delete of the same deck waits for this one to finish.
+    document = db.scalar(select(Document).where(Document.public_id == document_id).with_for_update())
+    link = None
+    if document is not None:
+        link = db.scalar(
+            select(UserDocument).where(UserDocument.user_id == user.id, UserDocument.document_id == document.id)
+        )
+    if link is None:  # also when the deck exists but is not in this user's list
+        raise HTTPException(status_code=404, detail="This study guide is not in your list.")
+
+    db.delete(link)
+    if document.uploaded_by == user.id:
+        document.uploaded_by = None  # keep no record of who uploaded a deck they removed
+    others = db.scalar(
+        select(func.count(UserDocument.id)).where(
+            UserDocument.document_id == document.id, UserDocument.user_id != user.id
+        )
+    )
+    delete_document = others == 0 and not document.is_sample
+    if delete_document:
+        db.delete(document)  # pages, problems, steps and old PDF pieces go with it
+    db.commit()
+
+    # Remove the file only after the commit: if the commit fails, the document keeps its PDF.
+    # A new upload of the same file may have made a new document meanwhile: then keep the file.
+    if delete_document:
+        reused = db.scalar(select(Document.id).where(Document.file_sha256 == document.file_sha256))
+        if reused is None:
+            delete_pdf(document)
+    logger.info("Document %s removed by %s%s.", document.id, user.id, " and deleted" if delete_document else "")
+    return Response(status_code=204)
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
     """The demo samples: decks processed earlier whose stored results open without an AI call.
@@ -445,6 +487,8 @@ def process_document(
     # With force=true we save anyway: the new result replaces the old one. If Gemini failed
     # above, we never get here, so the old result stays untouched.
     document = db.scalar(select(Document).where(Document.public_id == document_id).with_for_update())
+    if document is None:  # its last owner removed the deck while Gemini was working
+        raise HTTPException(status_code=404, detail="This deck was deleted while it was being processed.")
     if document.status != "processed" or force:
         document.problems = problems  # old problems (and their steps) are deleted
         document.status = "processed"

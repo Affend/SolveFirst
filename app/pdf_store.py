@@ -81,6 +81,13 @@ def save_pdf(sha256: str, pdf_bytes: bytes) -> None:
     )
 
 
+def delete_pdf(document: Document) -> None:
+    """Remove a document's PDF from the bucket and from the disk cache. A missing copy is fine."""
+    # S3 answers a delete of a missing object with success, so no 404 check is needed here.
+    s3_client().delete_object(Bucket=settings.s3_bucket, Key=object_key(document.file_sha256))
+    _cache_path(document).unlink(missing_ok=True)
+
+
 def is_stored(document: Document) -> bool:
     """True if this document's PDF is in the bucket."""
     try:

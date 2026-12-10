@@ -212,3 +212,77 @@ def test_link_first_uploaders_keeps_older_uploads_listed(engine, db):
     rows = get_my_documents(make_token()).json()
     assert [row["filename"] for row in rows] == ["older.pdf"]
     assert rows[0]["added_at"].startswith("2026-11-01")
+
+
+# ---------- DELETE /me/documents/{id}: remove a deck from "My study guides" ----------
+
+
+def delete_my_document(document_id: str, token: str | None):
+    client = TestClient(app)
+    return client.delete(f"/me/documents/{document_id}", headers=auth_headers(token))
+
+
+def test_guest_cannot_delete(db):
+    document = add_document(db, "mine", [USER_ID], "processed", datetime(2026, 12, 1))
+    assert delete_my_document(document.public_id, None).status_code == 401
+    assert db.query(UserDocument).count() == 1
+
+
+def test_deleting_my_only_copy_removes_the_document_and_its_pdf(db, pdf_bytes, bucket):
+    document_id = upload(pdf_bytes, make_token()).json()["document_id"]
+    assert len(bucket.objects) == 1
+
+    response = delete_my_document(document_id, make_token())
+
+    assert response.status_code == 204
+    assert get_my_documents(make_token()).json() == []
+    db.expire_all()
+    assert db.query(Document).count() == 0
+    assert db.query(UserDocument).count() == 0
+    assert bucket.objects == {}
+    assert TestClient(app).get(f"/documents/{document_id}/problems").status_code == 404
+
+
+def test_deleting_a_shared_deck_keeps_it_for_the_other_owner(db, pdf_bytes, bucket):
+    document_id = upload(pdf_bytes, make_token()).json()["document_id"]
+    upload(pdf_bytes, make_token(OTHER_USER_ID))
+
+    assert delete_my_document(document_id, make_token()).status_code == 204
+
+    assert get_my_documents(make_token()).json() == []
+    assert [row["document_id"] for row in get_my_documents(make_token(OTHER_USER_ID)).json()] == [document_id]
+    db.expire_all()
+    assert db.query(Document).one().uploaded_by is None  # no record of the user who removed it
+    assert len(bucket.objects) == 1
+
+
+def test_cannot_delete_a_deck_that_is_not_in_my_list(db):
+    theirs = add_document(db, "theirs", [OTHER_USER_ID], "processed", datetime(2026, 12, 1))
+
+    assert delete_my_document(theirs.public_id, make_token()).status_code == 404
+    assert delete_my_document("no-such-deck", make_token()).status_code == 404
+    db.expire_all()
+    assert db.query(UserDocument).count() == 1
+
+
+def test_deleting_a_sample_from_my_list_keeps_the_sample(db):
+    sample = add_document(db, "sample", [USER_ID], "processed", datetime(2026, 12, 1))
+    sample.is_sample = True
+    db.commit()
+
+    assert delete_my_document(sample.public_id, make_token()).status_code == 204
+
+    assert get_my_documents(make_token()).json() == []
+    db.expire_all()
+    assert db.query(Document).count() == 1
+
+
+def test_uploading_again_after_delete_works(db, pdf_bytes, bucket):
+    first = upload(pdf_bytes, make_token()).json()["document_id"]
+    delete_my_document(first, make_token())
+
+    second = upload(pdf_bytes, make_token()).json()
+
+    assert second["already_uploaded"] is False and second["document_id"] != first
+    assert [row["document_id"] for row in get_my_documents(make_token()).json()] == [second["document_id"]]
+    assert list(bucket.objects.values()) == [pdf_bytes]

@@ -1,4 +1,4 @@
-/* Theme tokens for the app screens (upload, problem list, solution view). Only @theme, @utility,
+/* Theme tokens for the app screens (problem list, solution view). Only @theme, @utility,
    @custom-variant and small @layer base rules that utilities cannot express belong here.
    Every name starts with app- so it cannot clash with the shadcn tokens or the other screens. */
 

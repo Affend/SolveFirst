@@ -41,6 +41,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new ApiError(await readErrorMessage(response), response.status);
   }
+  if (response.status === 204) return undefined as T; // "No Content": a delete has no body
   return (await response.json()) as T;
 }
 
@@ -93,6 +94,14 @@ export function getSamples(): Promise<SampleDeck[]> {
 /** The decks the signed-in user uploaded, newest first. A guest gets a 401 error. */
 export function getMyDocuments(): Promise<MyDocument[]> {
   return request<MyDocument[]>("/me/documents");
+}
+
+/**
+ * Remove a deck from the signed-in user's list. The backend deletes the deck and its PDF too,
+ * unless another account also has it in its list.
+ */
+export function deleteMyDocument(documentId: string): Promise<void> {
+  return request<void>(`/me/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
 }
 
 /** Address of one PDF page as a PNG image, ready for an <img src>. */

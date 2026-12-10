@@ -14,7 +14,6 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SampleDecksRouteImport } from './routes/sample-decks'
 import { Route as StudyGuidesRouteImport } from './routes/study-guides'
-import { Route as UploadRouteImport } from './routes/upload'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as DocumentsDocumentIdIndexRouteImport } from './routes/documents/$documentId/index'
 import { Route as DocumentsDocumentIdProblemsProblemIdRouteImport } from './routes/documents/$documentId/problems/$problemId'
@@ -44,11 +43,6 @@ const StudyGuidesRoute = StudyGuidesRouteImport.update({
   path: '/study-guides',
   getParentRoute: () => rootRouteImport,
 } as any)
-const UploadRoute = UploadRouteImport.update({
-  id: '/upload',
-  path: '/upload',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
@@ -73,7 +67,6 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/sample-decks': typeof SampleDecksRoute
   '/study-guides': typeof StudyGuidesRoute
-  '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -84,7 +77,6 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/sample-decks': typeof SampleDecksRoute
   '/study-guides': typeof StudyGuidesRoute
-  '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -96,7 +88,6 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/sample-decks': typeof SampleDecksRoute
   '/study-guides': typeof StudyGuidesRoute
-  '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
   '/documents/$documentId/problems/$problemId': typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -109,7 +100,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/sample-decks'
     | '/study-guides'
-    | '/upload'
     | '/auth/callback'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
@@ -120,7 +110,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/sample-decks'
     | '/study-guides'
-    | '/upload'
     | '/auth/callback'
     | '/documents/$documentId'
     | '/documents/$documentId/problems/$problemId'
@@ -131,7 +120,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/sample-decks'
     | '/study-guides'
-    | '/upload'
     | '/auth/callback'
     | '/documents/$documentId/'
     | '/documents/$documentId/problems/$problemId'
@@ -143,7 +131,6 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SampleDecksRoute: typeof SampleDecksRoute
   StudyGuidesRoute: typeof StudyGuidesRoute
-  UploadRoute: typeof UploadRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   DocumentsDocumentIdIndexRoute: typeof DocumentsDocumentIdIndexRoute
   DocumentsDocumentIdProblemsProblemIdRoute: typeof DocumentsDocumentIdProblemsProblemIdRoute
@@ -186,13 +173,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StudyGuidesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/upload': {
-      id: '/upload'
-      path: '/upload'
-      fullPath: '/upload'
-      preLoaderRoute: typeof UploadRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/auth/callback'
@@ -223,7 +203,6 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SampleDecksRoute: SampleDecksRoute,
   StudyGuidesRoute: StudyGuidesRoute,
-  UploadRoute: UploadRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   DocumentsDocumentIdIndexRoute: DocumentsDocumentIdIndexRoute,
   DocumentsDocumentIdProblemsProblemIdRoute:

@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getSamples } from "../api";
+import { UploadPdfButton } from "../components/UploadDialog";
 import { displayName, useAuth } from "../useAuth";
 import type { SampleDeck } from "../types";
 
@@ -211,13 +212,12 @@ function Hero() {
         in your slides, then follow each step back to its source.
       </p>
       <div className="flex flex-wrap justify-center gap-3 pt-[27px]">
-        <Link
-          to="/upload"
+        <UploadPdfButton
           className={`${BUTTON} border border-[#9b77f0] bg-[linear-gradient(to_bottom,var(--color-lp-primary-top),var(--color-lp-primary-bottom))] hover:brightness-[1.12]`}
         >
           <Upload size={17} aria-hidden="true" />
           <span>Upload PDF</span>
-        </Link>
+        </UploadPdfButton>
         <a
           href="#sample-decks"
           className={`${BUTTON} border border-[#353147] bg-[#151322] hover:border-[#4d4766] [&>svg]:text-lp-accent`}
@@ -441,7 +441,7 @@ function SampleDecks({ samples }: { samples: SampleDeck[] }) {
                   {content}
                 </Link>
               ) : (
-                <Link className={SAMPLE_CARD} to="/upload">
+                <Link className={SAMPLE_CARD} to="/dashboard">
                   {content}
                 </Link>
               )}

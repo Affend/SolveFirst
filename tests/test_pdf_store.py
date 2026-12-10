@@ -91,3 +91,15 @@ def test_old_pdfs_are_copied_from_tidb_pieces_and_from_disk(bucket, project_root
     assert bucket.objects == {f"pdfs/{SHA256}.pdf": PDF, f"pdfs/{disk_sha}.pdf": disk_pdf}
     # A second start finds everything in the bucket and copies nothing.
     assert pdf_store.copy_old_pdfs_to_bucket(engine) == 0
+
+
+def test_delete_removes_the_object_and_the_cached_file(bucket, project_root):
+    pdf_store.save_pdf(SHA256, PDF)
+    path = pdf_store.cached_pdf_path(make_document())
+    assert path.exists()
+
+    pdf_store.delete_pdf(make_document())
+
+    assert bucket.objects == {}
+    assert not path.exists()
+    pdf_store.delete_pdf(make_document())  # a second delete finds nothing and does not fail

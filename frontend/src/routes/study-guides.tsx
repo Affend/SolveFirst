@@ -13,7 +13,8 @@ import {
   Search,
 } from "lucide-react";
 import { cn } from "cn";
-import { ElapsedTime } from "../components/StatusCard";
+import { DeleteGuideButton } from "../components/DeleteGuideButton";
+import { ElapsedTime } from "../components/ElapsedTime";
 import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
@@ -29,9 +30,9 @@ import type { MyDocument } from "../types";
 import { documentTitle, useMyDocuments } from "../useMyDocuments";
 
 // The table is two lines per row on phones (document, then status and button). From 720px it is
-// three columns, with the column headings above.
+// three columns, with the column headings above. The last column holds a button and a trash button.
 const TABLE_COLUMNS =
-  "grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 min-[720px]:grid-cols-[minmax(0,1fr)_185px_146px] min-[720px]:px-[18px]";
+  "grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 min-[720px]:grid-cols-[minmax(0,1fr)_185px_190px] min-[720px]:px-[18px]";
 const STATUS =
   "inline-flex items-center gap-[5px] rounded-md px-2 py-[5px] text-[12px] leading-[1.2] font-semibold";
 
@@ -56,6 +57,8 @@ function GuideLibrary() {
   const { state, retry } = useMyDocuments();
   const { jobs } = useProcessingJobs();
   const [query, setQuery] = useState("");
+  // Decks deleted on this page. They leave the table at once, before the list loads again.
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
 
   if (state.status === "loading") {
     return (
@@ -94,7 +97,7 @@ function GuideLibrary() {
     );
   }
 
-  const { documents } = state;
+  const documents = state.documents.filter((document) => !deleted.has(document.document_id));
   if (documents.length === 0) {
     return (
       <LibraryMessage
@@ -150,7 +153,15 @@ function GuideLibrary() {
           <span className={cn(monoLabelHead, "justify-self-end")} role="columnheader">STUDY GUIDE</span>
         </div>
         {shown.map((document) => (
-          <GuideRow key={document.document_id} document={document} job={jobs.get(document.document_id)} />
+          <GuideRow
+            key={document.document_id}
+            document={document}
+            job={jobs.get(document.document_id)}
+            onDeleted={() => {
+              setDeleted((ids) => new Set(ids).add(document.document_id));
+              retry();
+            }}
+          />
         ))}
         {shown.length === 0 && (
           <p className="border-t border-db-border p-[18px] text-[13px] text-db-muted" role="row">
@@ -166,7 +177,15 @@ function GuideLibrary() {
 const STATUS_NOTE = "text-[11px] leading-[1.35] text-db-muted";
 
 /** One uploaded deck. A deck processed in this tab also shows how long it took, or why it failed. */
-function GuideRow({ document, job }: { document: MyDocument; job: ProcessingJob | undefined }) {
+function GuideRow({
+  document,
+  job,
+  onDeleted,
+}: {
+  document: MyDocument;
+  job: ProcessingJob | undefined;
+  onDeleted: () => void;
+}) {
   const processing = job?.status === "processing";
   const failed = job?.status === "failed" && document.status !== "processed";
   const ready = !processing && (document.status === "processed" || job?.status === "done");
@@ -227,7 +246,7 @@ function GuideRow({ document, job }: { document: MyDocument; job: ProcessingJob 
           </span>
         )}
       </div>
-      <div className="justify-self-end" role="cell">
+      <div className="flex items-center gap-2 justify-self-end" role="cell">
         {processing ? (
           <span className={cn(rowButton, "pointer-events-none opacity-60")} aria-disabled="true">
             <span>Building guide…</span>
@@ -251,12 +270,18 @@ function GuideRow({ document, job }: { document: MyDocument; job: ProcessingJob 
             <ArrowRight size={14} aria-hidden="true" />
           </Link>
         ) : (
-          // The upload page finds the problems; uploading the same file again reuses this deck.
-          <Link to="/upload" className={rowButton}>
+          // The upload dialog finds the problems; uploading the same file again reuses this deck.
+          <UploadPdfButton className={rowButton}>
             <span>Upload again</span>
             <ArrowRight size={14} aria-hidden="true" />
-          </Link>
+          </UploadPdfButton>
         )}
+        <DeleteGuideButton
+          documentId={document.document_id}
+          title={documentTitle(document.filename)}
+          disabled={processing}
+          onDeleted={onDeleted}
+        />
       </div>
     </div>
   );
