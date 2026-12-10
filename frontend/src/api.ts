@@ -63,10 +63,20 @@ export function uploadDocument(file: File): Promise<UploadResult> {
 
 // documentId below is the random public id from the web address, e.g. "x7Qk2bE9...".
 
+/** Which Gemini model processes a deck. "default" falls back to Flash-Lite when it is busy. */
+export type ProcessingModel = "default" | "lite";
+
 /** Find the problems with Gemini. force=true runs it again even if the deck was already processed. */
-export function processDocument(documentId: string, force = false): Promise<ProblemsResult> {
-  const query = force ? "?force=true" : "";
-  return request<ProblemsResult>(`/documents/${encodeURIComponent(documentId)}/process${query}`, {
+export function processDocument(
+  documentId: string,
+  force = false,
+  model: ProcessingModel = "default",
+): Promise<ProblemsResult> {
+  const query = new URLSearchParams();
+  if (force) query.set("force", "true");
+  if (model !== "default") query.set("model", model);
+  const search = query.size > 0 ? `?${query}` : "";
+  return request<ProblemsResult>(`/documents/${encodeURIComponent(documentId)}/process${search}`, {
     method: "POST",
   });
 }

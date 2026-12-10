@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CircleDashed, FileText, FolderOpen, LogIn, Search, Upload } from "lucide-react";
+import { ArrowRight, Check, CircleDashed, FileText, FolderOpen, LogIn, Search } from "lucide-react";
 import { cn } from "cn";
+import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
   iconTile,
   monoLabelHead,
-  primaryButton,
   rowButton,
   sectionHeading,
   secondaryButton,
@@ -32,10 +32,7 @@ function StudyGuidesPage() {
         <PageIntro title="My study guides">
           Find your uploaded lecture PDFs and pick up with a worked example.
         </PageIntro>
-        <Link to="/upload" className={primaryButton}>
-          <Upload size={16} aria-hidden="true" />
-          <span>Upload PDF</span>
-        </Link>
+        <UploadPdfButton />
       </div>
       <GuideLibrary />
     </WorkspaceLayout>

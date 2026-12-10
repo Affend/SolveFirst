@@ -15,6 +15,7 @@ import hashlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -390,6 +391,11 @@ def process_document(
         description="Find the problems again even if this deck was already processed "
         "(for example with a newer GEMINI_MODEL). Replaces the stored result and uses Gemini quota.",
     ),
+    model: Literal["default", "lite"] = Query(
+        "default",
+        description="default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup when it is busy. "
+        "lite: GEMINI_FALLBACK_MODEL only.",
+    ),
     db: Session = Depends(get_db),
     user: CurrentUser | None = Depends(optional_user),
 ):
@@ -405,13 +411,19 @@ def process_document(
     if document.is_sample:
         raise HTTPException(status_code=409, detail="Samples are stored results and can't be re-processed.")
 
+    use_lite = model == "lite"
+    if use_lite and not settings.gemini_fallback_model:
+        raise HTTPException(
+            status_code=400, detail="Flash-Lite isn't available on this server. Choose the default model."
+        )
+
     page_texts = [page.text for page in document.pages]
     pdf_bytes = stored_pdf_path(db, document).read_bytes()
 
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
     # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
-    extraction, model_used = extract_problems(pdf_bytes, page_texts)
+    extraction, model_used = extract_problems(pdf_bytes, page_texts, use_lite=use_lite)
     problems = build_problem_rows(extraction, page_texts)
 
     # Lock the document row and check again, in case a second click processed it meanwhile.

@@ -6,18 +6,17 @@ import {
   Link2,
   ListOrdered,
   ScanText,
-  Upload,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "cn";
 import { SampleDeckLink } from "../components/SampleDeckLink";
+import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
   cardGrid,
   iconTile,
   monoLabel,
   monoLabelMuted,
-  primaryButton,
   sampleArrow,
   sampleCard,
   sampleTitle,
@@ -76,10 +75,7 @@ function CreateGuide() {
           step. No prompting needed.
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-[3px]">
-          <Link to="/upload" className={primaryButton}>
-            <Upload size={16} aria-hidden="true" />
-            <span>Upload PDF</span>
-          </Link>
+          <UploadPdfButton />
           <span className="text-[12px] text-db-muted">PDF files only</span>
         </div>
       </div>

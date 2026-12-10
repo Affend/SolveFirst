@@ -184,13 +184,24 @@ def extra_options(thinking_level: str | None) -> dict:
     return {}
 
 
-def extract_problems(pdf_bytes: bytes, page_texts: list[str]) -> tuple[ExtractionResult, str]:
+def extract_problems(
+    pdf_bytes: bytes, page_texts: list[str], use_lite: bool = False
+) -> tuple[ExtractionResult, str]:
     """Send the PDF and its page text to Gemini. Returns the problems and the model that found them.
 
     If GEMINI_MODEL is overloaded (500/503) or out of quota (429) and GEMINI_FALLBACK_MODEL is
     set, the same request goes once to the fallback model. A timeout does not switch models:
     the student has already waited GEMINI_TIMEOUT_SECONDS by then.
+
+    use_lite=True sends the request straight to GEMINI_FALLBACK_MODEL, with no second try.
+    The caller checks first that a fallback model is set.
     """
+    if use_lite:
+        lite = settings.gemini_fallback_model
+        if not lite:
+            raise ValueError("use_lite needs GEMINI_FALLBACK_MODEL")
+        return _ask_model(lite, settings.gemini_fallback_thinking_level, pdf_bytes, page_texts), lite
+
     model = settings.gemini_model
     try:
         return _ask_model(model, settings.gemini_thinking_level, pdf_bytes, page_texts), model
