@@ -1,7 +1,7 @@
 // Every call to the SolveFirst backend lives here. The frontend never talks to Gemini or TiDB.
 
 import { getAccessToken } from "./supabase";
-import type { ProblemsResult, SampleDeck, UploadResult } from "./types";
+import type { MyDocument, ProblemsResult, SampleDeck, UploadResult } from "./types";
 
 // Where the FastAPI backend runs. To change it, put VITE_API_URL=... in frontend/.env.local
 export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -78,6 +78,11 @@ export function getProblems(documentId: string): Promise<ProblemsResult> {
 /** The demo samples: stored results that open without an AI call. */
 export function getSamples(): Promise<SampleDeck[]> {
   return request<SampleDeck[]>("/samples");
+}
+
+/** The decks the signed-in user uploaded, newest first. A guest gets a 401 error. */
+export function getMyDocuments(): Promise<MyDocument[]> {
+  return request<MyDocument[]>("/me/documents");
 }
 
 /** Address of one PDF page as a PNG image, ready for an <img src>. */

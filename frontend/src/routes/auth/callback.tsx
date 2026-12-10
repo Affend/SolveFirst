@@ -5,7 +5,7 @@ import { useAuth } from "../../useAuth";
 import "../../login.css";
 
 /** Google sends the browser back here. The Supabase client swaps the code in the address for a
- *  session by itself; this screen waits for that, then opens the upload screen. */
+ *  session by itself; this screen waits for that, then opens the dashboard. */
 export const Route = createFileRoute("/auth/callback")({ component: AuthCallbackPage });
 
 function AuthCallbackPage() {
@@ -15,7 +15,7 @@ function AuthCallbackPage() {
   const failure = new URLSearchParams(window.location.search).get("error_description");
 
   useEffect(() => {
-    if (user) navigate({ to: "/upload", replace: true });
+    if (user) navigate({ to: "/dashboard", replace: true });
   }, [user, navigate]);
 
   const failed = failure !== null || (!loading && user === null);

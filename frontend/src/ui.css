@@ -1,0 +1,77 @@
+/* Tailwind CSS and the shadcn/ui theme, for the components in src/components/ui.
+
+   The rest of the app is plain CSS, so two things are left out on purpose:
+   - Preflight (Tailwind's reset): it would restyle every older screen.
+   - Theme tokens on :root: styles.css already uses --border, --muted, --accent and --radius
+     there. The shadcn tokens live on .workspace-ui instead. Put that class on the workspace
+     root and on any popup content that renders in a portal (menus, dialogs). */
+
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+
+/* Older screens use a plain-CSS .container class. Don't let Tailwind add its own on top. */
+@source not inline("container");
+
+@theme inline {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+/* The SolveFirst workspace palette (see dashboard.css), as shadcn tokens. */
+.workspace-ui {
+  --radius: 0.5rem;
+  --background: #0f0d19;
+  --foreground: #f5f3fb;
+  --card: #181424;
+  --card-foreground: #f5f3fb;
+  --popover: #181424;
+  --popover-foreground: #f5f3fb;
+  --primary: #7e54e4;
+  --primary-foreground: #f5f3fb;
+  --secondary: #211830;
+  --secondary-foreground: #e3d7ff;
+  --muted: #2b2043;
+  --muted-foreground: #a7a4bc;
+  --accent: #2b2043;
+  --accent-foreground: #f5f3fb;
+  --destructive: #ff9b91;
+  --border: #2d263d;
+  --input: #2d263d;
+  --ring: #c5b2ff;
+
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* The part of Preflight and of shadcn's own base styles that the components need: a utility
+   such as `border` only sets the width, so the style and the color come from here. */
+@layer base {
+  [data-slot],
+  [data-slot]::before,
+  [data-slot]::after {
+    border: 0 solid var(--border);
+  }
+}

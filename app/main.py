@@ -19,7 +19,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
@@ -37,7 +37,15 @@ from app.pdf_text import (
     render_page_png,
 )
 from app.quote_check import check_quote
-from app.schemas import ExtractionResult, MeOut, ProblemOut, ProblemsResponse, SampleOut, UploadResponse
+from app.schemas import (
+    ExtractionResult,
+    MeOut,
+    MyDocumentOut,
+    ProblemOut,
+    ProblemsResponse,
+    SampleOut,
+    UploadResponse,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("solvefirst")
@@ -227,12 +235,39 @@ def read_me(user: CurrentUser = Depends(require_user)):
     return MeOut(id=user.id, email=user.email, name=user.name)
 
 
+@app.get("/me/documents", response_model=list[MyDocumentOut], tags=["account"])
+def list_my_documents(user: CurrentUser = Depends(require_user), db: Session = Depends(get_db)):
+    """The decks the signed-in user uploaded, newest first.
+
+    A deck belongs to whoever uploaded the file first: when a user uploads a file that is
+    already stored, the stored document is reused and does not show up in their list."""
+    problem_count = (
+        select(func.count(Problem.id)).where(Problem.document_id == Document.id).scalar_subquery()
+    )
+    rows = db.execute(
+        select(Document, problem_count)
+        .where(Document.uploaded_by == user.id)
+        .order_by(Document.created_at.desc(), Document.id.desc())
+    ).all()
+    return [
+        MyDocumentOut(
+            document_id=document.public_id,
+            filename=document.filename,
+            page_count=document.page_count,
+            status=document.status,
+            problem_count=count,
+            created_at=document.created_at,
+        )
+        for document, count in rows
+    ]
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
     """The demo samples: decks processed earlier whose stored results open without an AI call.
 
-    This is the only list of documents the API offers. Other uploads are reachable only by
-    someone who has their (random) link.
+    Besides GET /me/documents (a user's own uploads), this is the only list of documents the
+    API offers. Other uploads are reachable only by someone who has their (random) link.
     """
     samples = db.scalars(
         select(Document)
@@ -287,8 +322,16 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
 
     existing = db.scalar(select(Document).where(Document.file_sha256 == sha256))
     if existing is not None:
+        changed = False
         if not is_stored(db, existing):  # uploaded before PDFs were kept in TiDB
             existing.files = file_rows(pdf_bytes)
+            changed = True
+        # A guest's upload has no owner yet: the first signed-in user who uploads it gets it in
+        # "My study guides". Samples stay ownerless.
+        if user and existing.uploaded_by is None and not existing.is_sample:
+            existing.uploaded_by = user.id
+            changed = True
+        if changed:
             db.commit()
         return upload_response(existing, already_uploaded=True)
 

@@ -57,7 +57,7 @@ function LoginPage() {
                 <h1>Welcome back, {displayName(user)}</h1>
                 <p>You are signed in as {user.email}.</p>
               </div>
-              <Link to="/upload" className="si-primary">
+              <Link to="/dashboard" className="si-primary">
                 <span>Continue to SolveFirst</span>
                 <ArrowRight size={15} aria-hidden="true" />
               </Link>

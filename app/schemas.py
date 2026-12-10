@@ -9,6 +9,7 @@ with inline math written as $...$, e.g. "The dynamic range is $DR = 6$ V."
 """
 
 import re
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -181,6 +182,17 @@ class SampleOut(BaseModel):
     page_count: int
     problem_count: int
     model_name: str | None
+
+
+class MyDocumentOut(BaseModel):
+    """One row of the signed-in user's "My study guides" list."""
+
+    document_id: str
+    filename: str
+    page_count: int
+    status: str  # "uploaded" or "processed"
+    problem_count: int
+    created_at: datetime
 
 
 class UploadResponse(BaseModel):

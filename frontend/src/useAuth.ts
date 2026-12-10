@@ -23,6 +23,13 @@ export function useAuth(): AuthState {
   return state;
 }
 
+/** The signed-in user's full name from Google, else the email. */
+export function fullName(user: User): string {
+  const name: unknown = user.user_metadata?.full_name ?? user.user_metadata?.name;
+  if (typeof name === "string" && name.trim()) return name.trim().replace(/\s+/g, " ");
+  return user.email ?? "Account";
+}
+
 /** A short label for the signed-in user: the first name from Google, else the email. */
 export function displayName(user: User): string {
   const fullName: unknown = user.user_metadata?.full_name ?? user.user_metadata?.name;

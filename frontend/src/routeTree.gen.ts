@@ -10,7 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as SampleDecksRouteImport } from './routes/sample-decks'
+import { Route as StudyGuidesRouteImport } from './routes/study-guides'
 import { Route as UploadRouteImport } from './routes/upload'
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as DocumentsDocumentIdIndexRouteImport } from './routes/documents/$documentId/index'
@@ -21,9 +24,24 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SampleDecksRoute = SampleDecksRouteImport.update({
+  id: '/sample-decks',
+  path: '/sample-decks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudyGuidesRoute = StudyGuidesRouteImport.update({
+  id: '/study-guides',
+  path: '/study-guides',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UploadRoute = UploadRouteImport.update({
@@ -51,7 +69,10 @@ const DocumentsDocumentIdProblemsProblemIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/sample-decks': typeof SampleDecksRoute
+  '/study-guides': typeof StudyGuidesRoute
   '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
@@ -59,7 +80,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/sample-decks': typeof SampleDecksRoute
+  '/study-guides': typeof StudyGuidesRoute
   '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId': typeof DocumentsDocumentIdIndexRoute
@@ -68,7 +92,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/dashboard': typeof DashboardRoute
   '/login': typeof LoginRoute
+  '/sample-decks': typeof SampleDecksRoute
+  '/study-guides': typeof StudyGuidesRoute
   '/upload': typeof UploadRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/documents/$documentId/': typeof DocumentsDocumentIdIndexRoute
@@ -78,7 +105,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/dashboard'
     | '/login'
+    | '/sample-decks'
+    | '/study-guides'
     | '/upload'
     | '/auth/callback'
     | '/documents/$documentId/'
@@ -86,7 +116,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/dashboard'
     | '/login'
+    | '/sample-decks'
+    | '/study-guides'
     | '/upload'
     | '/auth/callback'
     | '/documents/$documentId'
@@ -94,7 +127,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/dashboard'
     | '/login'
+    | '/sample-decks'
+    | '/study-guides'
     | '/upload'
     | '/auth/callback'
     | '/documents/$documentId/'
@@ -103,7 +139,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DashboardRoute: typeof DashboardRoute
   LoginRoute: typeof LoginRoute
+  SampleDecksRoute: typeof SampleDecksRoute
+  StudyGuidesRoute: typeof StudyGuidesRoute
   UploadRoute: typeof UploadRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   DocumentsDocumentIdIndexRoute: typeof DocumentsDocumentIdIndexRoute
@@ -119,11 +158,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sample-decks': {
+      id: '/sample-decks'
+      path: '/sample-decks'
+      fullPath: '/sample-decks'
+      preLoaderRoute: typeof SampleDecksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/study-guides': {
+      id: '/study-guides'
+      path: '/study-guides'
+      fullPath: '/study-guides'
+      preLoaderRoute: typeof StudyGuidesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/upload': {
@@ -159,7 +219,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DashboardRoute: DashboardRoute,
   LoginRoute: LoginRoute,
+  SampleDecksRoute: SampleDecksRoute,
+  StudyGuidesRoute: StudyGuidesRoute,
   UploadRoute: UploadRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   DocumentsDocumentIdIndexRoute: DocumentsDocumentIdIndexRoute,

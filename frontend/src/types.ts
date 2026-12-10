@@ -49,6 +49,16 @@ export interface ProblemsResult {
   problems: Problem[];
 }
 
+// One deck in the signed-in user's "My study guides" list.
+export interface MyDocument {
+  document_id: string;
+  filename: string;
+  page_count: number;
+  status: "uploaded" | "processed"; // "processed": the problems were found, so the guide opens
+  problem_count: number;
+  created_at: string; // ISO date and time
+}
+
 // One card in the "Try a sample" section of the upload page.
 export interface SampleDeck {
   document_id: string;
