@@ -1,0 +1,204 @@
+# Production stack for the SolveFirst backend: the API, a TiDB cluster (PD, TiKV, TiDB) and
+# RustFS (S3-compatible file storage). Every image runs on Alpine Linux.
+#
+# The images are prebuilt: .github/workflows/docker-images.yml builds them and pushes them to
+# GitHub Container Registry. This file only pulls them, so the server needs no source build.
+# To build the images on the server instead, add compose.prod.build.yml (see that file).
+#
+#   1. Make the settings file:  scripts/setup-prod-env.sh
+#   2. Get the images:          docker compose -f compose.prod.yml --env-file .env.production pull
+#   3. Start:                   docker compose -f compose.prod.yml --env-file .env.production up -d --wait
+#   4. Stop:                    docker compose -f compose.prod.yml --env-file .env.production down
+#
+# To update, run steps 2 and 3 again. Compose replaces only the containers whose image changed.
+#
+# Warning: "down -v" deletes the volumes, and with them the database and all uploaded PDFs.
+#
+# Only the API has a published port. Put a reverse proxy with TLS (e.g. Caddy or nginx) in
+# front of it. TiDB and RustFS are on an internal network without a route to the internet.
+#
+# This is a single-host cluster: one PD, one TiKV, one TiDB. It has no high availability.
+# Back up the volumes pd-data, tikv-data and rustfs-data.
+
+name: solvefirst
+
+# Image tags:
+# - API_IMAGE_TAG: "latest" (the main branch), a release such as "1.2.3", or "sha-<commit>".
+# - TIDB_IMAGE_TAG: the TiDB version, e.g. "v8.5.8". It changes only when you choose to
+#   upgrade TiDB, never with an API release. Read the TiDB upgrade notes before you change it.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  # Placement driver: stores the cluster metadata and tells TiDB where the data is.
+  pd:
+    image: ${IMAGE_REGISTRY:-ghcr.io/reynadi531}/solvefirst-pd:${TIDB_IMAGE_TAG:-v8.5.8}
+    command:
+      - --name=pd
+      - --data-dir=/data
+      - --config=/etc/pd/pd.toml
+      - --client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://pd:2379
+      - --peer-urls=http://0.0.0.0:2380
+      - --advertise-peer-urls=http://pd:2380
+      - --initial-cluster=pd=http://pd:2380
+    volumes:
+      - pd-data:/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2379/pd/api/v1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+    logging: *logging
+
+  # Storage. All database data lives in the tikv-data volume.
+  tikv:
+    image: ${IMAGE_REGISTRY:-ghcr.io/reynadi531}/solvefirst-tikv:${TIDB_IMAGE_TAG:-v8.5.8}
+    command:
+      - --pd=pd:2379
+      - --addr=0.0.0.0:20160
+      - --advertise-addr=tikv:20160
+      - --status-addr=0.0.0.0:20180
+      - --advertise-status-addr=tikv:20180
+      - --data-dir=/data
+    volumes:
+      - tikv-data:/data
+    networks:
+      - data
+    ulimits:
+      nofile: # TiKV does not start with fewer than 82920 open files
+        soft: 1048576
+        hard: 1048576
+    depends_on:
+      pd:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:20180/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    # Give TiKV time to flush its data before Docker stops it.
+    stop_grace_period: 1m
+    restart: unless-stopped
+    logging: *logging
+
+  # SQL layer (MySQL protocol). It keeps no data itself.
+  tidb:
+    image: ${IMAGE_REGISTRY:-ghcr.io/reynadi531}/solvefirst-tidb:${TIDB_IMAGE_TAG:-v8.5.8}
+    command:
+      - --config=/etc/tidb/tidb.toml
+      - --store=tikv
+      - --path=pd:2379
+      - --advertise-address=tidb
+      - --status=10080
+    environment:
+      # Used only on the first start of a new cluster (see docker/tidb-cluster/tidb-entrypoint.sh).
+      TIDB_ROOT_PASSWORD: ${TIDB_ROOT_PASSWORD:?run scripts/setup-prod-env.sh first}
+      TIDB_APP_USER: ${TIDB_APP_USER:?run scripts/setup-prod-env.sh first}
+      TIDB_APP_PASSWORD: ${TIDB_APP_PASSWORD:?run scripts/setup-prod-env.sh first}
+      TIDB_APP_DATABASE: ${TIDB_APP_DATABASE:?run scripts/setup-prod-env.sh first}
+    networks:
+      - data
+    depends_on:
+      pd:
+        condition: service_healthy
+      tikv:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:10080/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  # S3-compatible storage for the uploaded PDFs. The tags without "-glibc" are Alpine.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run scripts/setup-prod-env.sh first}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run scripts/setup-prod-env.sh first}
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOG_DIRECTORY: "" # log to stdout (docker compose logs rustfs)
+      # Creates the buckets in docker/rustfs/buckets.json at startup, if they do not exist.
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://rustfs:9000
+    volumes:
+      - rustfs-data:/data
+      - ./docker/rustfs/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+    logging: *logging
+
+  # The FastAPI backend.
+  api:
+    image: ${IMAGE_REGISTRY:-ghcr.io/reynadi531}/solvefirst-api:${API_IMAGE_TAG:-latest}
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?run scripts/setup-prod-env.sh first}
+      GEMINI_MODEL: ${GEMINI_MODEL:?run scripts/setup-prod-env.sh first}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-180}
+      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-}
+      GEMINI_FALLBACK_THINKING_LEVEL: ${GEMINI_FALLBACK_THINKING_LEVEL:-}
+      # TiDB on the internal network: no TLS between the containers.
+      TIDB_HOST: tidb
+      TIDB_PORT: "4000"
+      TIDB_USER: ${TIDB_APP_USER}
+      TIDB_PASSWORD: ${TIDB_APP_PASSWORD}
+      TIDB_DATABASE: ${TIDB_APP_DATABASE}
+      TIDB_SSL: "false"
+      # RustFS on the internal network. The bucket name must match docker/rustfs/buckets.json.
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: solvefirst
+      S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY}
+      S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?run scripts/setup-prod-env.sh first}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-30}
+      # The reverse proxies whose X-Forwarded-* headers uvicorn trusts.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - api-uploads:/app/uploads # only a cache of the PDFs in RustFS
+    networks:
+      - data
+      - public
+    depends_on:
+      tidb:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  # TiDB and RustFS: reachable only from the containers on this network.
+  data:
+    internal: true
+  # The API: published port, and access to Gemini and Supabase on the internet.
+  public:
+
+volumes:
+  pd-data:
+  tikv-data:
+  rustfs-data:
+  api-uploads:

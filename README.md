@@ -94,6 +94,10 @@ turns it off. See "Which model" below for the measured difference.
 | `app/database.py` | TiDB connection (SSL for TiDB Cloud, same setup as `test_tidb.py`) |
 | `app/pdf_store.py` | Keeps the uploaded PDFs in the S3 bucket, with `uploads/` as a disk cache |
 | `compose.dev.yml` | Local TiDB and RustFS (S3) for development, all on Alpine images |
+| `compose.prod.yml` | Production backend: the API, a TiDB cluster (PD, TiKV, TiDB) and RustFS, all on Alpine images |
+| `compose.prod.build.yml` | Optional: builds the production images on the server instead of pulling them |
+| `scripts/setup-prod-env.sh` | Makes `.env.production` for `compose.prod.yml` and generates its passwords |
+| `.github/workflows/docker-images.yml` | Builds the production images and pushes them to GitHub Container Registry |
 | `app/models.py` | The four tables: `documents`, `pages`, `problems`, `steps` |
 | `app/schemas.py` | JSON shapes: what Gemini must return, and what our API returns |
 | `app/pdf_text.py` | Checks the file is a real PDF, extracts text per page, renders a page as an image |
@@ -168,6 +172,88 @@ PDFs.
 
 The login values (`solvefirst` / `solvefirst`, `solvefirst` / `solvefirst-dev-secret`) are for
 development only. `docker/tidb/init.sql` creates the database and its user on the first start.
+
+## Self-host the backend with Docker Compose
+
+`compose.prod.yml` runs the whole backend on one server. Every image runs on Alpine Linux:
+
+| Service | What it is |
+|---|---|
+| `api` | The FastAPI backend (`docker/backend/Dockerfile`). The only service with a published port. |
+| `pd`, `tikv`, `tidb` | A TiDB v8.5.8 cluster with one node of each (`docker/tidb-cluster/Dockerfile`). |
+| `rustfs` | RustFS, the S3 bucket for the uploaded PDFs. |
+
+TiDB and RustFS are on an internal Docker network. They have no published port and no route to
+the internet.
+
+The server pulls prebuilt images. It does not build anything. The workflow
+`.github/workflows/docker-images.yml` builds the images, tests that they start, and pushes them
+to GitHub Container Registry:
+
+| Image | Tags | Pushed when |
+|---|---|---|
+| `ghcr.io/reynadi531/solvefirst-api` | `latest`, `sha-<commit>` | a push to `main` changes `app/`, `requirements.txt` or a Dockerfile |
+| `ghcr.io/reynadi531/solvefirst-api` | `1.2.3`, `1.2` | a tag `v1.2.3` is pushed |
+| `ghcr.io/reynadi531/solvefirst-{pd,tikv,tidb}` | `v8.5.8`, `v8.5.8-sha-<commit>` | the same events |
+
+Pull requests build and test the images but push nothing. To start the workflow by hand, use
+**Actions -> Docker images -> Run workflow**.
+
+Before the first deployment:
+
+1. Let the workflow run once on `main`, so that the images exist.
+2. GitHub makes a new package private. Make each of the four packages public in
+   **Packages -> package settings -> Change visibility**. If you keep them private, run
+   `docker login ghcr.io` on the server with a token that has the `read:packages` scope.
+
+Then set up the server:
+
+1. Make the settings file. The script asks for the Gemini key, the web app address and the other
+   values. It generates the TiDB and RustFS passwords:
+
+   ```bash
+   scripts/setup-prod-env.sh
+   ```
+
+   Run it again to change a value. It keeps the passwords in the existing file. For CI, use
+   `--non-interactive` and give the values as environment variables.
+
+2. Pull the images and start the stack:
+
+   ```bash
+   docker compose -f compose.prod.yml --env-file .env.production pull
+   docker compose -f compose.prod.yml --env-file .env.production up -d --wait
+   ```
+
+   To update, run the same two commands again. To use a release, set `API_IMAGE_TAG` (for
+   example `1.2.3`) with the setup script. `TIDB_IMAGE_TAG` is the TiDB version. Change it only
+   when you upgrade TiDB.
+
+3. Put a reverse proxy with TLS (for example Caddy or nginx) in front of
+   `127.0.0.1:8000`. Build the web app with `VITE_API_URL` set to the public API address.
+
+Warning: `docker compose -f compose.prod.yml --env-file .env.production down -v` deletes the
+database and all uploaded PDFs. Back up the volumes `pd-data`, `tikv-data` and `rustfs-data`.
+
+Warning: TiDB sets its passwords only on the first start of a new cluster. Do not change
+`TIDB_ROOT_PASSWORD` or `TIDB_APP_PASSWORD` in `.env.production` after that. Change them in TiDB
+with `ALTER USER` first.
+
+Notes:
+
+- PingCAP publishes images only on Rocky Linux. The Dockerfile copies each binary into Alpine.
+  PD and TiDB run on musl with `gcompat`. TiKV needs glibc functions that `gcompat` does not
+  have, so it runs with the glibc libraries from the official image, in `/opt/glibc`.
+- `pymupdf` has no Alpine wheel. The API image installs `pymupdf-lite` at the same version. It
+  is the same core library, without the `pymupdf4llm` and layout extras that the app does not
+  use. This wheel exists only for x86-64, so the API image does not build on ARM.
+- The cluster has one TiKV store, so it keeps one copy of the data and has no high
+  availability.
+- To build the images on the server instead of pulling them, add `-f compose.prod.build.yml`
+  to the `build` and `up` commands.
+- The TiDB version comes from `ARG TIDB_VERSION` in `docker/tidb-cluster/Dockerfile`. When you
+  change it, also change the default of `TIDB_IMAGE_TAG` in `compose.prod.yml` and
+  `scripts/setup-prod-env.sh`.
 
 ## Run locally
 
@@ -364,6 +450,47 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
 
 **On demo day:** the free backend sleeps after 15 minutes without visitors, and the first request
 then takes about a minute. Open the site (or the backend's `/health`) 2–3 minutes before you present.
+
+## Deploy the web app to Cloudflare Pages
+
+Cloudflare Pages can serve the React app instead of the Render static site. The backend stays on
+Render (or any other host).
+
+**Steps:**
+1. In the Cloudflare dashboard: **Workers & Pages → Create → Pages → Connect to Git**, and pick
+   this repository.
+2. Set the build settings:
+
+   | Setting | Value |
+   |---|---|
+   | Framework preset | None |
+   | Root directory | `frontend` |
+   | Build command | `bun install --frozen-lockfile && bun run build` |
+   | Build output directory | `dist` |
+
+3. Under **Environment variables**, add these for Production (and Preview, if you use it):
+
+   | Variable | Value |
+   |---|---|
+   | `BUN_VERSION` | `1.4.3` (the same version as `.moon/toolchains.yml`) |
+   | `VITE_API_URL` | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | the Supabase address and publishable key |
+
+   Node comes from `frontend/.node-version`. The build stops with an error if `VITE_API_URL`
+   is missing, because the app would otherwise call `http://127.0.0.1:8000`.
+4. Deploy. Then add the Pages address (e.g. `https://solvefirst.pages.dev`) to the backend's
+   `FRONTEND_ORIGINS`, separated by a comma from the other addresses.
+5. In Supabase, add `https://<your Pages address>/auth/callback` to **Redirect URLs**.
+
+Notes:
+- Pages sends every unknown address (e.g. `/documents/abc`) to `index.html`, so refreshing a
+  page works. Do not add a top-level `404.html`: it turns this off.
+- `frontend/public/_headers` lets browsers cache the hashed files in `/assets/` for a year and
+  adds basic security headers.
+- `VITE_*` values are baked in at build time. After you change one, deploy again.
+- Preview deployments get their own address (`<hash>.<project>.pages.dev`). The backend allows
+  only the exact addresses in `FRONTEND_ORIGINS`, so a preview can't call the API unless you
+  add its address.
 
 ## Test each endpoint in /docs
 

@@ -1,0 +1,6 @@
+# PD settings for a cluster with one TiKV store.
+# PD reads [replication] only when the cluster starts for the first time.
+
+[replication]
+# One copy of each piece of data. Raise it to 3 when the cluster has 3 or more TiKV stores.
+max-replicas = 1
