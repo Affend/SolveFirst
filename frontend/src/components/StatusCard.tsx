@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
+import { formatDuration } from "../processingJobs";
 
 /** A card with a moving progress bar, shown while the backend is working. */
 export function StatusCard({
@@ -37,16 +38,11 @@ export function Spinner() {
 }
 
 /** Shows minutes:seconds since `startedAt`, updated every second. */
-export function ElapsedTime({ startedAt }: { startedAt: number }) {
+export function ElapsedTime({ startedAt, className = "font-bold text-app-text" }: { startedAt: number; className?: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return (
-    <span className="font-bold text-app-text tabular-nums">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </span>
-  );
+  return <span className={cn("tabular-nums", className)}>{formatDuration(startedAt, now)}</span>;
 }

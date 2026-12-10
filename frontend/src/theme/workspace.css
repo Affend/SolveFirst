@@ -15,6 +15,10 @@
   --color-db-primary-hover: #8d66ec;
   --color-db-line: #47365e; /* a stronger border: card hover, the "what you get" box */
   --color-db-line-hover: #5c4880; /* button hover and search box focus */
+  --color-db-well: #100d1a; /* a box sunk into a card: a slide, the working of a step */
+  --color-db-notice: #211831; /* the info notice above the solution */
+  --color-db-notice-line: #403053;
+  --color-db-warn: #d9b68d; /* a check to do: AI-derived step, unverified page reference */
 }
 
 @layer base {

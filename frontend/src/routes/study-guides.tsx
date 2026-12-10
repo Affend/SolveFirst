@@ -1,7 +1,19 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CircleDashed, FileText, FolderOpen, LogIn, Search } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  CircleAlert,
+  CircleDashed,
+  FileText,
+  FolderOpen,
+  LoaderCircle,
+  LogIn,
+  RotateCw,
+  Search,
+} from "lucide-react";
 import { cn } from "cn";
+import { ElapsedTime } from "../components/StatusCard";
 import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
@@ -12,6 +24,7 @@ import {
   secondaryButton,
 } from "../components/workspace-ui";
 import { plural } from "../format";
+import { formatDuration, startProcessing, useProcessingJobs, type ProcessingJob } from "../processingJobs";
 import type { MyDocument } from "../types";
 import { documentTitle, useMyDocuments } from "../useMyDocuments";
 
@@ -41,6 +54,7 @@ function StudyGuidesPage() {
 
 function GuideLibrary() {
   const { state, retry } = useMyDocuments();
+  const { jobs } = useProcessingJobs();
   const [query, setQuery] = useState("");
 
   if (state.status === "loading") {
@@ -136,7 +150,7 @@ function GuideLibrary() {
           <span className={cn(monoLabelHead, "justify-self-end")} role="columnheader">STUDY GUIDE</span>
         </div>
         {shown.map((document) => (
-          <GuideRow key={document.document_id} document={document} />
+          <GuideRow key={document.document_id} document={document} job={jobs.get(document.document_id)} />
         ))}
         {shown.length === 0 && (
           <p className="border-t border-db-border p-[18px] text-[13px] text-db-muted" role="row">
@@ -148,8 +162,14 @@ function GuideLibrary() {
   );
 }
 
-function GuideRow({ document }: { document: MyDocument }) {
-  const ready = document.status === "processed";
+// A small line under a status: how long processing took, or why it failed.
+const STATUS_NOTE = "text-[11px] leading-[1.35] text-db-muted";
+
+/** One uploaded deck. A deck processed in this tab also shows how long it took, or why it failed. */
+function GuideRow({ document, job }: { document: MyDocument; job: ProcessingJob | undefined }) {
+  const processing = job?.status === "processing";
+  const failed = job?.status === "failed" && document.status !== "processed";
+  const ready = !processing && (document.status === "processed" || job?.status === "done");
   return (
     <div
       className={cn(
@@ -167,12 +187,39 @@ function GuideRow({ document }: { document: MyDocument }) {
           <span className="truncate text-[12px] leading-[1.3] text-db-muted">{document.filename}</span>
         </span>
       </div>
-      <div role="cell">
-        {ready ? (
-          <span className={cn(STATUS, "bg-[#1a302d] text-[#9de2c8]")}>
-            <Check size={13} aria-hidden="true" />
-            <span>Ready</span>
+      {/* aria-live: a screen reader hears when the deck becomes ready or fails. */}
+      <div className="flex min-w-0 flex-col items-start gap-1" role="cell" aria-live="polite">
+        {processing ? (
+          <span className={cn(STATUS, "bg-db-tile text-db-accent")}>
+            <LoaderCircle size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            <span>Processing</span>
+            {/* The timer is not read out every second. */}
+            <span aria-hidden="true">
+              · <ElapsedTime startedAt={job.startedAt} className="font-semibold" />
+            </span>
           </span>
+        ) : failed ? (
+          <>
+            <span className={cn(STATUS, "bg-[#2a1420] text-[#ffb3c4]")}>
+              <CircleAlert size={13} aria-hidden="true" />
+              <span>Failed</span>
+            </span>
+            <span className={cn(STATUS_NOTE, "line-clamp-2")} title={job.message}>
+              {job.message}
+            </span>
+          </>
+        ) : ready ? (
+          <>
+            <span className={cn(STATUS, "bg-[#1a302d] text-[#9de2c8]")}>
+              <Check size={13} aria-hidden="true" />
+              <span>Ready</span>
+            </span>
+            {job?.status === "done" && (
+              <span className={cn(STATUS_NOTE, "tabular-nums")}>
+                Processed in {formatDuration(job.startedAt, job.finishedAt)}
+              </span>
+            )}
+          </>
         ) : (
           <span className={cn(STATUS, "bg-[#262033] text-[#cfc8e0]")}>
             <CircleDashed size={13} aria-hidden="true" />
@@ -181,7 +228,20 @@ function GuideRow({ document }: { document: MyDocument }) {
         )}
       </div>
       <div className="justify-self-end" role="cell">
-        {ready ? (
+        {processing ? (
+          <span className={cn(rowButton, "pointer-events-none opacity-60")} aria-disabled="true">
+            <span>Building guide…</span>
+          </span>
+        ) : failed ? (
+          <button
+            type="button"
+            className={cn(rowButton, "cursor-pointer")}
+            onClick={() => startProcessing(document.document_id, job.model)}
+          >
+            <RotateCw size={14} aria-hidden="true" />
+            <span>Try again</span>
+          </button>
+        ) : ready ? (
           <Link
             to="/documents/$documentId"
             params={{ documentId: document.document_id }}

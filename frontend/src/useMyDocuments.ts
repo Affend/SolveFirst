@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, getMyDocuments, toApiError } from "./api";
+import { useProcessingJobs } from "./processingJobs";
 import type { MyDocument } from "./types";
 import { useAuth } from "./useAuth";
 
@@ -9,11 +10,15 @@ export type MyDocumentsState =
   | { status: "error"; error: ApiError }
   | { status: "ready"; documents: MyDocument[] };
 
-/** The signed-in user's uploaded decks. Loads again when the user signs in or out. */
+/**
+ * The signed-in user's uploaded decks. Loads again when the user signs in or out, and when a deck
+ * starts or ends processing in this tab (a new upload appears, a finished one becomes ready).
+ */
 export function useMyDocuments() {
   const { user, loading } = useAuth();
+  const { revision } = useProcessingJobs();
   const [attempt, setAttempt] = useState(0); // bumping this number loads again ("Try again")
-  const requestKey = user ? `${user.id}#${attempt}` : null;
+  const requestKey = user ? `${user.id}#${attempt}#${revision}` : null;
   // The last answer, labeled with the request it belongs to.
   const [answer, setAnswer] = useState<{ key: string; state: MyDocumentsState } | null>(null);
 
@@ -35,7 +40,10 @@ export function useMyDocuments() {
   let state: MyDocumentsState;
   if (loading) state = { status: "loading" };
   else if (requestKey === null) state = { status: "guest" };
-  else state = answer?.key === requestKey ? answer.state : { status: "loading" };
+  else if (answer?.key === requestKey) state = answer.state;
+  // Loading again for the same user: keep the last list on screen instead of a loading line.
+  else if (answer?.state.status === "ready" && answer.key.split("#")[0] === user?.id) state = answer.state;
+  else state = { status: "loading" };
   return { state, retry: () => setAttempt((n) => n + 1) };
 }
 

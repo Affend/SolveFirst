@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft, FileText, Info } from "lucide-react";
 import { cn } from "cn";
-import type { ReactNode } from "react";
 import { useLenis } from "lenis/react";
-import { ErrorBox } from "../../../../components/ErrorBox";
-import { Layout } from "../../../../components/Layout";
 import { MathBlock, RichText } from "../../../../components/Math";
-import { SampleBadge } from "../../../../components/SampleBadge";
-import { Spinner } from "../../../../components/StatusCard";
-import { PhoneQuestionSlide, PhoneStepSlide, SlidePanel, type ShownStep } from "../../../../components/SlidePanel";
-import { aiStepSource, formulasUsed, problemPage } from "../../../../format";
+import { InlineStepSlide, SourcePanel, type ShownStep, type SlideTab } from "../../../../components/SlidePanel";
+import { WorkspaceLayout } from "../../../../components/WorkspaceLayout";
+import { monoLabel, secondaryButton, textLink } from "../../../../components/workspace-ui";
+import { aiStepSource, countAiDerived, formulasUsed, problemPage } from "../../../../format";
+import type { Problem, ProblemsResult, Step } from "../../../../types";
+import { documentTitle } from "../../../../useMyDocuments";
 import { useProblems } from "../../../../useProblems";
 
 // Shown on hover over "Page reference not auto-verified".
@@ -17,23 +17,14 @@ const UNVERIFIED_HELP =
   "SolveFirst couldn't find this step's quote in the page's text, for example because the " +
   "formula on the slide is an image. Check the slide to confirm.";
 
-// Small repeated pieces of the solution view.
-const BADGE_AI =
-  "inline-block rounded-full border border-app-ai-border bg-app-ai-soft px-[9px] py-px text-[0.8rem] font-bold text-app-ai";
-const MATH_LABEL = "text-[0.72rem] font-bold tracking-[0.06em] text-app-muted uppercase";
+// A card of the solution column.
+const CARD = "flex flex-col rounded-[11px] border border-db-border bg-db-surface p-[18px]";
+const BODY = "text-[13px] leading-normal text-db-muted whitespace-pre-line"; // keeps Gemini's line breaks
+const BADGE = "inline-flex rounded-md bg-db-tile px-2 py-[5px] text-[11px] leading-[1.2] font-semibold text-db-accent";
+const WARN = "text-[11px] leading-[1.4] font-medium text-db-warn";
 
-/** One box of the problem statement: a small heading and its text or formulas. */
-function Field({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="app-card mb-3.5 px-[18px] py-4">
-      <h2 className="app-h2 mb-1.5">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-// white-space: keep line breaks that Gemini puts in the text.
-const FIELD_TEXT = "whitespace-pre-line";
+/** "01", "02": the numbers of the examples and the steps. */
+const twoDigits = (n: number) => String(n).padStart(2, "0");
 
 export const Route = createFileRoute("/documents/$documentId/problems/$problemId")({
   component: SolutionPage,
@@ -44,11 +35,6 @@ function SolutionPage() {
   const { documentId } = params;
   const problemId = Number(params.problemId);
   const { state, retry } = useProblems(documentId);
-  // The step whose slide is shown: under the question's slide on a laptop, under the step
-  // itself on a phone (null = no step clicked yet).
-  const [activeStep, setActiveStep] = useState<number | null>(null);
-  // Hide folds the step's slide away; clicking a step's page button opens it again.
-  const [stepSlideHidden, setStepSlideHidden] = useState(false);
 
   // Start at the top when opening a problem (coming from a scrolled list). Through Lenis, so a
   // smooth scroll still under way cannot pull the page back down.
@@ -58,250 +44,284 @@ function SolutionPage() {
     else window.scrollTo(0, 0);
   }, [problemId, lenis]);
 
-  const backLink = (
-    <Link to="/documents/$documentId" params={{ documentId }} className="mb-[18px] inline-block font-semibold text-app-link no-underline">
-      ← All problems
-    </Link>
+  const data = state.status === "ready" ? state.data : null;
+  const problem = data?.problems.find((p) => p.id === problemId);
+  const deckTitle = data ? documentTitle(data.filename) : null;
+
+  return (
+    <WorkspaceLayout
+      current={data?.is_sample ? "sample-decks" : "study-guides"}
+      title="Worked solution"
+      crumbs={[
+        data?.is_sample
+          ? { key: "list", node: <Link to="/sample-decks" className="hover:text-db-text">Sample decks</Link> }
+          : { key: "list", node: <Link to="/study-guides" className="hover:text-db-text">My study guides</Link> },
+        ...(deckTitle
+          ? [{
+              key: "deck",
+              node: (
+                <Link to="/documents/$documentId" params={{ documentId }} className="hover:text-db-text">
+                  {deckTitle}
+                </Link>
+              ),
+            }]
+          : []),
+      ]}
+    >
+      <Link to="/documents/$documentId" params={{ documentId }} className={cn(textLink, "self-start")}>
+        <ArrowLeft size={15} aria-hidden="true" />
+        Back to example problems
+      </Link>
+
+      {state.status === "loading" && (
+        <p className="text-[14px] text-db-muted" role="status">
+          Loading the worked solution…
+        </p>
+      )}
+      {state.status === "error" && (
+        <PageMessage title="The worked solution did not load" detail={state.error.message}>
+          <button type="button" className={cn(secondaryButton, "cursor-pointer")} onClick={retry}>
+            Try again
+          </button>
+        </PageMessage>
+      )}
+      {data && !problem && (
+        <PageMessage title="We couldn't find this problem" detail="It is not in this deck any more. Open the list to pick another example." />
+      )}
+      {data && problem && <WorkedSolution key={problem.id} documentId={documentId} data={data} problem={problem} />}
+    </WorkspaceLayout>
   );
+}
 
-  if (state.status === "loading") {
-    return (
-      <Layout wide>
-        <div className="flex items-center gap-3" role="status">
-          <Spinner />
-          <p>Loading solution…</p>
-        </div>
-      </Layout>
-    );
-  }
+function WorkedSolution({ documentId, data, problem }: { documentId: string; data: ProblemsResult; problem: Problem }) {
+  // The step whose page link was clicked last (null = none yet), and whether its slide is open.
+  // From 900px the slide opens in the Source slides panel; on phones right under the step.
+  const [activeStep, setActiveStep] = useState<number | null>(null);
+  const [tab, setTab] = useState<SlideTab>("question");
 
-  if (state.status === "error") {
-    return (
-      <Layout wide>
-        {backLink}
-        <ErrorBox message={state.error.message} onRetry={retry} />
-      </Layout>
-    );
-  }
-
-  const problem = state.data.problems.find((p) => p.id === problemId);
-  if (!problem) {
-    return (
-      <Layout wide>
-        {backLink}
-        <div className="app-notice">
-          <p className="mb-3">We couldn't find this problem in the deck.</p>
-        </div>
-      </Layout>
-    );
-  }
-
-  const shownStep = problem.steps.find((step) => step.step_number === activeStep);
   const questionPage = problemPage(problem);
-  const hasAiSteps = problem.steps.some((step) => step.ai_derived);
   const formulas = formulasUsed(problem);
-
-  // A step's page button opens its slide, or hides it again if that slide is already open.
-  function toggleSlideFor(stepNumber: number) {
-    if (stepNumber === activeStep && !stepSlideHidden) {
-      setStepSlideHidden(true);
-    } else {
-      setActiveStep(stepNumber);
-      setStepSlideHidden(false);
-    }
-  }
-
+  const aiCount = countAiDerived(problem);
+  const shownStep = problem.steps.find((step) => step.step_number === activeStep);
   const shownSlide: ShownStep | null = shownStep
     ? { number: shownStep.step_number, page: shownStep.page_number, isMethod: aiStepSource(shownStep) !== null }
     : null;
 
+  // A step's page link opens its slide, or closes it again when that slide is already open.
+  function toggleSlideFor(stepNumber: number) {
+    if (stepNumber === activeStep && tab === "step") {
+      setTab("question");
+    } else {
+      setActiveStep(stepNumber);
+      setTab("step");
+    }
+  }
+
   return (
-    <Layout wide>
-      {backLink}
+    <>
+      <div className="flex flex-col gap-2">
+        <p className={monoLabel}>EXAMPLE {twoDigits(problem.position)} / WORKED SOLUTION</p>
+        <h1 className="text-[27px] leading-[1.2] font-bold tracking-[-0.03em] [word-break:break-word] min-[900px]:text-[33px]">
+          {problem.title}
+        </h1>
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-db-muted">
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <FileText size={14} aria-hidden="true" className="flex-none" />
+            <span className="truncate">{data.filename}</span>
+          </span>
+          {questionPage !== null && <span>· page {questionPage}</span>}
+          {data.is_sample && (
+            <span className={BADGE} title="Processed earlier and saved. Opening it doesn't call the AI.">
+              Stored sample
+            </span>
+          )}
+        </p>
+      </div>
+
+      {aiCount > 0 && (
+        <p
+          className="flex items-start gap-2.5 rounded-lg border border-db-notice-line bg-db-notice px-3.5 py-3 text-[13px] leading-normal text-db-muted"
+          role="note"
+        >
+          <Info size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-accent" />
+          <span>
+            SolveFirst added {aiCount === 1 ? "one step" : `${aiCount} steps`} that the slides don't show,
+            to complete the solution. Check AI-derived steps against your notes or with your lecturer.
+          </span>
+        </p>
+      )}
+
       {/* minmax(0, ...): never wider than the screen. Without it, the widest equation stretches the
-          whole page on a phone; long equations scroll sideways inside their own box instead. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] min-[900px]:items-start">
-        <article>
-          <p className="app-eyebrow">
-            Problem {problem.position}
-            {problemPage(problem) !== null && ` · from page ${problemPage(problem)}`}
-          </p>
-          <h1 className="app-h1 mb-3">{problem.title}</h1>
-          {state.data.is_sample && (
-            <p className="-mt-1 mb-3.5">
-              <SampleBadge />
-            </p>
-          )}
-          {/* Phone only: the question's slide, folded away until the student taps Show. */}
-          {questionPage !== null && (
-            <PhoneQuestionSlide key={problem.id} documentId={documentId} pageNumber={questionPage} />
-          )}
-
-          <Field title="Given">
-            <p className={FIELD_TEXT}>
-              <RichText text={problem.given} />
-            </p>
-          </Field>
-          <Field title="Asked">
-            <p className={FIELD_TEXT}>
-              <RichText text={problem.asked} />
-            </p>
-          </Field>
-          <Field title="Concept">
-            <p className={FIELD_TEXT}>
-              <RichText text={problem.concept} />
-            </p>
-          </Field>
-          {/* The equations the steps below use, as a quick overview before the working. */}
-          {formulas.length > 0 && (
-            <Field title="Formulas used">
-              {/* One equation per row, under the problem's Concept. */}
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-                {formulas.map((formula) => (
-                  <MathBlock key={formula} latex={formula} />
-                ))}
-              </div>
-            </Field>
-          )}
-
-          <section>
-            <h2 className="app-h2 mt-[26px] mb-3">Steps</h2>
-            {hasAiSteps && (
-              <p
-                className="mb-3 rounded-card border border-app-ai-border bg-app-ai-soft px-3.5 py-3 text-[0.95rem]"
-                role="note"
-              >
-                <span className={BADGE_AI}>AI-derived</span> steps are not shown in the slides.
-                SolveFirst added them to complete the solution, so check them against your notes or
-                with your lecturer. Where the slides explain the method, the step links to that page.
-              </p>
-            )}
-            {/* minmax(0, ...) again: never wider than the screen (see the layout above). */}
-            <ol className="grid grid-cols-[minmax(0,1fr)] gap-3">
-              {problem.steps.map((step) => {
-                const isActive = step.step_number === activeStep;
-                const source = aiStepSource(step); // the slide text an AI-derived step is based on
-                return (
-                  <li
-                    key={step.step_number}
-                    className={cn(
-                      "flex gap-3.5 rounded-card border bg-app-surface p-4 transition-[border-color,box-shadow] duration-150",
-                      isActive
-                        ? "border-app-accent shadow-[0_0_0_1px_var(--color-app-accent),0_8px_30px_rgb(79_124_255/0.25)]"
-                        : "border-app-border",
-                      // AI-derived steps get an amber left edge (the active glow wins over it).
-                      step.ai_derived && "border-l-4",
-                      step.ai_derived && !isActive && "border-l-app-ai-border",
-                    )}
-                  >
-                    <span className="app-number grid flex-none" aria-hidden="true">
-                      {step.step_number}
-                    </span>
-                    <div className="min-w-0">
-                      {/* 1. What the step does */}
-                      <p className={cn(FIELD_TEXT, "mb-2 font-semibold")}>
-                        <RichText text={step.text} />
-                      </p>
-
-                      {/* 2. The formula */}
-                      {step.formula && (
-                        <div className="mb-2.5">
-                          <span className={MATH_LABEL}>Formula</span>
-                          <MathBlock latex={step.formula} />
-                        </div>
-                      )}
-
-                      {/* 3. The working, line by line, in a highlighted block */}
-                      {step.work.length > 0 && (
-                        <div
-                          className="mb-2.5 grid grid-cols-[minmax(0,1fr)] gap-1 rounded-[10px] border border-[rgb(109_139_255/0.35)] bg-[rgb(79_124_255/0.1)] px-3.5 py-2.5"
-                          aria-label="Working"
-                        >
-                          {step.work.map((line, index) => (
-                            <MathBlock key={index} latex={line} />
-                          ))}
-                        </div>
-                      )}
-
-                      {/* 4. The result */}
-                      {step.result && (
-                        <p className="mb-2 font-bold">
-                          <span className={MATH_LABEL}>Result:</span> <RichText text={step.result} />
-                        </p>
-                      )}
-
-                      {/* 5. Why (smaller, secondary) */}
-                      <p className={cn(FIELD_TEXT, "mb-3 text-[0.88rem] text-app-muted")}>
-                        <strong className="text-app-text">Why:</strong> <RichText text={step.reason} />
-                      </p>
-
-                      {/* 6. For AI-derived steps: the slide text the method comes from */}
-                      {source && (
-                        <blockquote className={cn(FIELD_TEXT, "mb-3 rounded-[6px] border-l-[3px] border-app-ai-border bg-app-ai-soft px-3 py-2 text-[0.88rem]")}>
-                          <span className={MATH_LABEL}>Source, page {step.page_number}:</span>{" "}
-                          “{source}”
-                        </blockquote>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded-full border border-app-accent bg-transparent px-3.5 py-1 text-[0.9rem] font-bold text-app-link hover:bg-[rgb(79_124_255/0.12)] aria-pressed:border-transparent aria-pressed:bg-brand-gradient aria-pressed:text-white"
-                          aria-pressed={isActive && !stepSlideHidden}
-                          onClick={() => toggleSlideFor(step.step_number)}
-                        >
-                          {source ? `Method on page ${step.page_number}` : `Page ${step.page_number}`}
-                        </button>
-                        {step.ai_derived ? (
-                          <span className={BADGE_AI}>AI-derived</span>
-                        ) : (
-                          !step.quote_verified && (
-                            <span
-                              className="cursor-help border-b border-dotted border-app-muted text-[0.8rem] text-app-muted"
-                              title={UNVERIFIED_HELP}>
-                              Page reference not auto-verified
-                            </span>
-                          )
-                        )}
-                      </div>
-
-                      {/* 7. Phone only: this step's slide, opened right here by its page button */}
-                      {isActive && shownSlide && (
-                        <PhoneStepSlide
-                          documentId={documentId}
-                          step={shownSlide}
-                          open={!stepSlideHidden}
-                          onHide={() => setStepSlideHidden(true)}
-                        />
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-
-            {problem.final_answer && (
-              <div className="app-gradient-border mt-4 rounded-card px-[18px] py-4">
-                <h2 className="app-h2 mb-1.5">Final answer</h2>
-                <p className="text-[1.1rem] font-bold">
-                  <RichText text={problem.final_answer} />
-                </p>
+          page on a phone; long equations scroll sideways inside their own box instead. On phones
+          the slide panel comes first, under the title, so the question's slide is close at hand. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 min-[900px]:grid-cols-[minmax(0,1fr)_330px] min-[900px]:items-start">
+        <div className="flex min-w-0 flex-col gap-4 max-[899px]:order-2">
+          <section className={cn(CARD, "gap-[13px]")} aria-label="Problem setup">
+            <SetupField label="GIVEN" text={problem.given} />
+            <SetupField label="ASKED" text={problem.asked} />
+            <SetupField label="CONCEPT" text={problem.concept} />
+            {formulas.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <h2 className={monoLabel}>FORMULAS USED</h2>
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-1 text-[16px] text-db-text">
+                  {formulas.map((formula) => (
+                    <MathBlock key={formula} latex={formula} />
+                  ))}
+                </div>
               </div>
             )}
           </section>
-        </article>
 
-        {/* Laptop only: the slide column beside the explanation. */}
-        {(questionPage !== null || shownSlide) && (
-          <SlidePanel
+          <section className={cn(CARD, "gap-3.5")} aria-labelledby="steps-heading">
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="steps-heading" className="text-[18px] leading-[1.3] font-bold">
+                Numbered steps
+              </h2>
+              {aiCount > 0 && <span className={BADGE}>{aiCount} AI-derived</span>}
+            </div>
+            <ol className="flex flex-col">
+              {problem.steps.map((step) => (
+                <StepItem
+                  key={step.step_number}
+                  step={step}
+                  open={step.step_number === activeStep && tab === "step"}
+                  onToggleSlide={() => toggleSlideFor(step.step_number)}
+                >
+                  {step.step_number === activeStep && tab === "step" && shownSlide && (
+                    <InlineStepSlide documentId={documentId} step={shownSlide} onClose={() => setTab("question")} />
+                  )}
+                </StepItem>
+              ))}
+            </ol>
+          </section>
+
+          <section className={cn(CARD, "gap-[7px]")} aria-labelledby="final-answer-heading">
+            <h2 id="final-answer-heading" className={monoLabel}>
+              FINAL ANSWER
+            </h2>
+            {problem.final_answer ? (
+              <p className="text-[15px] leading-normal font-semibold">
+                <RichText text={problem.final_answer} />
+              </p>
+            ) : (
+              <p className={BODY}>The slides don't state a final answer for this example. The last step above holds the result.</p>
+            )}
+          </section>
+        </div>
+
+        <div className="min-w-0 max-[899px]:order-1">
+          <SourcePanel
             documentId={documentId}
+            filename={data.filename}
             questionPage={questionPage}
             step={shownSlide}
-            stepSlideHidden={stepSlideHidden}
-            onToggleStepSlide={() => setStepSlideHidden((hidden) => !hidden)}
+            tab={tab}
+            onTabChange={setTab}
           />
-        )}
+        </div>
       </div>
-    </Layout>
+    </>
+  );
+}
+
+/** One part of the problem setup: a small mono label and its text. */
+function SetupField({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className={monoLabel}>{label}</h2>
+      <p className={BODY}>
+        <RichText text={text} />
+      </p>
+    </div>
+  );
+}
+
+interface StepItemProps {
+  step: Step;
+  open: boolean; // its slide is open
+  onToggleSlide: () => void;
+  children: ReactNode; // the slide, on phones
+}
+
+/** One numbered step: what it does, its formula and working, the result and why. */
+function StepItem({ step, open, onToggleSlide, children }: StepItemProps) {
+  const source = aiStepSource(step); // the slide text an AI-derived step is based on
+  return (
+    <li className="flex gap-3 border-t border-db-border py-3 last:pb-0">
+      <span className={cn(monoLabel, "w-[18px] flex-none pt-[3px]")} aria-hidden="true">
+        {twoDigits(step.step_number)}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
+        <p className="text-[14px] leading-[1.45] font-[650] whitespace-pre-line">
+          <RichText text={step.text} />
+        </p>
+
+        {step.formula && (
+          <div className="text-[15px] text-db-text">
+            <MathBlock latex={step.formula} />
+          </div>
+        )}
+
+        {step.work.length > 0 && (
+          <div
+            className="my-1 grid grid-cols-[minmax(0,1fr)] gap-1 rounded-lg border border-db-border bg-db-well px-3 py-2 text-[14px] text-db-text"
+            aria-label="Working"
+          >
+            {step.work.map((line, index) => (
+              <MathBlock key={index} latex={line} />
+            ))}
+          </div>
+        )}
+
+        {step.result && (
+          <p className="text-[13px] leading-normal font-semibold">
+            <span className="text-db-accent">Result:</span> <RichText text={step.result} />
+          </p>
+        )}
+
+        <p className={BODY}>
+          <RichText text={step.reason} />
+        </p>
+
+        {source && (
+          <blockquote className="rounded-md border-l-2 border-db-warn bg-db-well px-3 py-2 text-[12px] leading-normal whitespace-pre-line text-db-muted">
+            Based on page {step.page_number}: “{source}”
+          </blockquote>
+        )}
+
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <button
+            type="button"
+            className="cursor-pointer rounded-md border border-db-line px-2 py-[3px] text-[12px] font-semibold text-db-accent transition-colors duration-150 hover:border-db-line-hover hover:bg-db-tile aria-pressed:border-db-primary aria-pressed:bg-db-tile motion-reduce:transition-none"
+            aria-pressed={open}
+            onClick={onToggleSlide}
+          >
+            {source ? `Method on page ${step.page_number}` : `Page ${step.page_number}`}
+          </button>
+          {step.ai_derived ? (
+            <span className={WARN}>AI-derived · not shown in the slides</span>
+          ) : (
+            !step.quote_verified && (
+              <span className={cn(WARN, "cursor-help border-b border-dotted border-db-warn/60")} title={UNVERIFIED_HELP}>
+                Page reference not auto-verified
+              </span>
+            )
+          )}
+        </div>
+
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** A message in place of the solution: it did not load, or the problem is not in the deck. */
+function PageMessage({ title, detail, children }: { title: string; detail: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-[11px] border border-db-border bg-db-surface p-[18px]" role="alert">
+      <h1 className="text-[18px] font-bold">{title}</h1>
+      <p className="text-[13px] leading-normal text-db-muted">{detail}</p>
+      {children}
+    </div>
   );
 }

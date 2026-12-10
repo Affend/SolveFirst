@@ -15,6 +15,8 @@ import {
 import { Dialog } from "radix-ui";
 import { cn } from "cn";
 import { processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
+import { startProcessing } from "../processingJobs";
+import { getAccessToken } from "../supabase";
 import { ElapsedTime } from "./StatusCard";
 import { primaryButton, textLink } from "./workspace-ui";
 
@@ -72,7 +74,14 @@ export function UploadPdfButton() {
           onEscapeKeyDown={(event) => isBusy && event.preventDefault()}
           onInteractOutside={(event) => isBusy && event.preventDefault()}
         >
-          <UploadSteps step={step} setStep={setStep} onDone={() => setOpen(false)} />
+          <UploadSteps
+            step={step}
+            setStep={setStep}
+            onDone={() => {
+              setOpen(false);
+              setStep({ name: "file", message: null }); // ready for the next upload
+            }}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -89,13 +98,24 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
   const [model, setModel] = useState<ProcessingModel>("default");
   const navigate = useNavigate();
 
-  /** Upload the PDF (unless it is already uploaded), then open its guide once the problems are found. */
+  /**
+   * Upload the PDF (unless it is already uploaded), then find its problems. A signed-in user goes
+   * to the study guide table at once and watches the processing there. A guest has no table, so
+   * the dialog waits and then opens the guide.
+   */
   async function processPdf(file: File, alreadyUploadedId: string | null) {
     let documentId = alreadyUploadedId;
     try {
       if (documentId === null) {
         setStep({ name: "working", file, uploading: true, startedAt: Date.now() });
         documentId = (await uploadDocument(file)).document_id;
+      }
+      // Ask Supabase now: the dialog may have opened before the stored session was read.
+      if (await getAccessToken()) {
+        startProcessing(documentId, model);
+        onDone();
+        void navigate({ to: "/study-guides" });
+        return;
       }
       setStep({ name: "working", file, uploading: false, startedAt: Date.now() });
       await processDocument(documentId, false, model);

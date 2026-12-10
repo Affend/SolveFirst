@@ -31,6 +31,8 @@ export type WorkspacePage = "dashboard" | "study-guides" | "sample-decks";
 interface WorkspaceLayoutProps {
   current: WorkspacePage; // highlighted in the sidebar
   title: string; // the last breadcrumb
+  // Breadcrumbs between "Workspace" and the title, usually links. Hidden on phones: no room.
+  crumbs?: { key: string; node: ReactNode }[];
   children: ReactNode;
 }
 
@@ -45,7 +47,7 @@ export function PageIntro({ title, children }: { title: string; children: ReactN
 }
 
 /** The sidebar, breadcrumb and page frame shared by the workspace screens. */
-export function WorkspaceLayout({ current, title, children }: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ current, title, crumbs = [], children }: WorkspaceLayoutProps) {
   return (
     // --db-gutter is the side padding. Phones: a top bar. From 900px: a fixed column on the left.
     <div
@@ -55,10 +57,16 @@ export function WorkspaceLayout({ current, title, children }: WorkspaceLayoutPro
       <WorkspaceSidebar current={current} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex min-h-[52px] items-center border-b border-db-border px-(--db-gutter) min-[900px]:min-h-[66px]">
-          <nav className="flex items-center gap-2.5 text-[13px] text-db-muted" aria-label="Breadcrumb">
+          <nav className="flex min-w-0 items-center gap-2.5 text-[13px] text-db-muted" aria-label="Breadcrumb">
             <span>Workspace</span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span className="font-semibold text-db-text" aria-current="page">
+            <ChevronRight size={14} aria-hidden="true" className="flex-none" />
+            {crumbs.map((crumb) => (
+              <span key={crumb.key} className="hidden min-w-0 items-center gap-2.5 min-[720px]:flex">
+                <span className="min-w-0 truncate">{crumb.node}</span>
+                <ChevronRight size={14} aria-hidden="true" className="flex-none" />
+              </span>
+            ))}
+            <span className="truncate font-semibold text-db-text" aria-current="page">
               {title}
             </span>
           </nav>
