@@ -19,7 +19,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
@@ -27,7 +27,16 @@ from app.auth import CurrentUser, optional_user, require_user
 from app.config import PROJECT_ROOT, settings
 from app.database import Base, engine, get_db
 from app.gemini import GeminiError, extract_problems
-from app.models import Document, Page, Problem, Step, upgrade_old_tables, utc_now
+from app.models import (
+    Document,
+    Page,
+    Problem,
+    Step,
+    UserDocument,
+    link_first_uploaders,
+    upgrade_old_tables,
+    utc_now,
+)
 from app.pdf_store import cached_pdf_path, copy_disk_pdfs_to_database, file_rows, is_stored
 from app.pdf_text import (
     NotAPdfError,
@@ -61,8 +70,11 @@ async def lifespan(app: FastAPI):
     """Runs once when the server starts: make the uploads folder and the database tables."""
     settings.upload_dir.mkdir(exist_ok=True)
     try:
+        had_user_documents = inspect(engine).has_table(UserDocument.__tablename__)
         Base.metadata.create_all(engine)  # only creates tables that do not exist yet
         upgrade_old_tables(engine)  # adds columns introduced after the tables were created
+        if not had_user_documents:
+            link_first_uploaders(engine)  # decks uploaded before accounts had their own list
         copy_disk_pdfs_to_database(engine)  # PDFs that so far exist only in uploads/
         logger.info("Database tables are ready.")
     except OperationalError:
@@ -149,6 +161,17 @@ def stored_pdf_path(db: Session, document: Document) -> Path:
     if path is None:
         raise HTTPException(status_code=410, detail="The stored PDF file is missing. Upload the file again.")
     return path
+
+
+def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> bool:
+    """Put a deck in the user's "My study guides". Returns False when it is there already."""
+    linked = db.scalar(
+        select(UserDocument.id).where(UserDocument.user_id == user.id, UserDocument.document_id == document.id)
+    )
+    if linked is not None:
+        return False
+    db.add(UserDocument(user_id=user.id, document_id=document.id))
+    return True
 
 
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
@@ -239,15 +262,16 @@ def read_me(user: CurrentUser = Depends(require_user)):
 def list_my_documents(user: CurrentUser = Depends(require_user), db: Session = Depends(get_db)):
     """The decks the signed-in user uploaded, newest first.
 
-    A deck belongs to whoever uploaded the file first: when a user uploads a file that is
-    already stored, the stored document is reused and does not show up in their list."""
+    Identical files share one stored document, so a deck shows up in the list of every user
+    who uploaded it while signed in, with its result if someone already processed it."""
     problem_count = (
         select(func.count(Problem.id)).where(Problem.document_id == Document.id).scalar_subquery()
     )
     rows = db.execute(
-        select(Document, problem_count)
-        .where(Document.uploaded_by == user.id)
-        .order_by(Document.created_at.desc(), Document.id.desc())
+        select(Document, UserDocument.added_at, problem_count)
+        .join(UserDocument, UserDocument.document_id == Document.id)
+        .where(UserDocument.user_id == user.id)
+        .order_by(UserDocument.added_at.desc(), UserDocument.id.desc())
     ).all()
     return [
         MyDocumentOut(
@@ -256,9 +280,9 @@ def list_my_documents(user: CurrentUser = Depends(require_user), db: Session = D
             page_count=document.page_count,
             status=document.status,
             problem_count=count,
-            created_at=document.created_at,
+            added_at=added_at,
         )
-        for document, count in rows
+        for document, added_at, count in rows
     ]
 
 
@@ -293,7 +317,8 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
                     user: CurrentUser | None = Depends(optional_user)):
     """Upload a PDF and store it, together with its per-page text, in TiDB.
 
-    Guests may upload. For a signed-in user, the document records who uploaded it."""
+    Guests may upload. For a signed-in user, the deck is added to their "My study guides",
+    also when the same file was uploaded before (by them or by someone else)."""
     filename = file.filename or "slides.pdf"
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Only PDF files are supported.")
@@ -326,10 +351,11 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         if not is_stored(db, existing):  # uploaded before PDFs were kept in TiDB
             existing.files = file_rows(pdf_bytes)
             changed = True
-        # A guest's upload has no owner yet: the first signed-in user who uploads it gets it in
-        # "My study guides". Samples stay ownerless.
+        # Record the first signed-in uploader of a guest's upload. Samples stay ownerless.
         if user and existing.uploaded_by is None and not existing.is_sample:
             existing.uploaded_by = user.id
+            changed = True
+        if user and add_to_my_documents(db, user, existing):
             changed = True
         if changed:
             db.commit()
@@ -346,6 +372,9 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
     document.pages = [Page(page_number=number, text=text) for number, text in enumerate(page_texts, start=1)]
     document.files = file_rows(pdf_bytes)  # the PDF itself, in 2 MB pieces
     db.add(document)
+    if user:
+        db.flush()  # gives the document its internal id for the link below
+        add_to_my_documents(db, user, document)
     db.commit()  # document, pages and PDF are saved together, or not at all
     logger.info(
         "Document %s uploaded by %s: %s pages.", document.id, user.id if user else "a guest", document.page_count

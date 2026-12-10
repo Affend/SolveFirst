@@ -1,4 +1,5 @@
-"""Offline tests for GET /me/documents, the signed-in user's own uploads.
+"""Offline tests for GET /me/documents, the signed-in user's own uploads, and for how
+POST /documents adds a deck to that list.
 
 The tests run the endpoint against an in-memory SQLite database in place of TiDB, and sign
 their own access tokens with the legacy HS256 secret, so neither TiDB nor Supabase is needed.
@@ -9,6 +10,7 @@ import time
 from datetime import datetime, timedelta
 
 import jwt
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -18,9 +20,10 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.auth as auth
+import app.main as main
 from app.database import Base, get_db
 from app.main import app
-from app.models import Document, Problem
+from app.models import Document, Problem, UserDocument, link_first_uploaders
 
 SUPABASE_URL = "https://example-project.supabase.co"
 SECRET = "legacy-project-jwt-secret-of-32-bytes+"
@@ -46,9 +49,14 @@ def supabase_configured(monkeypatch):
 
 
 @pytest.fixture
-def db():
+def engine():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
+    return engine
+
+
+@pytest.fixture
+def db(engine):
     make_session = sessionmaker(engine)
 
     def session_for_request():
@@ -71,28 +79,51 @@ def make_token(user_id: str = USER_ID) -> str:
     return jwt.encode(claims, SECRET, algorithm="HS256")
 
 
-def add_document(db, name: str, uploaded_by: str | None, status: str, created_at: datetime, problems: int = 0):
+def add_document(
+    db, name: str, owners: list[str], status: str, added_at: datetime, problems: int = 0
+) -> Document:
+    """A stored deck in the "My study guides" list of each user in owners."""
     document = Document(
         filename=f"{name}.pdf",
         stored_path=f"uploads/{name}.pdf",
         file_sha256=name.ljust(64, "0")[:64],
         page_count=10,
         status=status,
-        uploaded_by=uploaded_by,
-        created_at=created_at,
+        uploaded_by=owners[0] if owners else None,
+        created_at=added_at,
     )
     document.problems = [
         Problem(position=n, title=f"Problem {n}", given="", asked="", concept="") for n in range(1, problems + 1)
     ]
     db.add(document)
+    db.flush()
+    db.add_all(UserDocument(user_id=owner, document_id=document.id, added_at=added_at) for owner in owners)
     db.commit()
     return document
 
 
+def auth_headers(token: str | None) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def get_my_documents(token: str | None):
     client = TestClient(app)  # without "with": no startup code, so TiDB is never contacted
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    return client.get("/me/documents", headers=headers)
+    return client.get("/me/documents", headers=auth_headers(token))
+
+
+def upload(pdf_bytes: bytes, token: str | None):
+    client = TestClient(app)
+    files = {"file": ("week-1.pdf", pdf_bytes, "application/pdf")}
+    return client.post("/documents", files=files, headers=auth_headers(token))
+
+
+@pytest.fixture
+def pdf_bytes(tmp_path, monkeypatch):
+    """A small PDF. The upload's disk cache goes to tmp_path, not to the project's uploads/."""
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    document = pymupdf.open()
+    document.new_page().insert_text((50, 80), "Example 1: find the dynamic range")
+    return document.tobytes()
 
 
 def test_guest_must_sign_in():
@@ -101,10 +132,10 @@ def test_guest_must_sign_in():
 
 def test_lists_only_my_documents_newest_first(db):
     start = datetime(2026, 12, 1, 9, 0)
-    add_document(db, "older", USER_ID, "processed", start, problems=2)
-    add_document(db, "newer", USER_ID, "uploaded", start + timedelta(days=1))
-    add_document(db, "someone-else", OTHER_USER_ID, "processed", start, problems=1)
-    add_document(db, "guest-upload", None, "processed", start)
+    add_document(db, "older", [USER_ID], "processed", start, problems=2)
+    add_document(db, "newer", [USER_ID], "uploaded", start + timedelta(days=1))
+    add_document(db, "someone-else", [OTHER_USER_ID], "processed", start, problems=1)
+    add_document(db, "guest-upload", [], "processed", start)
 
     response = get_my_documents(make_token())
 
@@ -118,7 +149,63 @@ def test_lists_only_my_documents_newest_first(db):
 
 
 def test_user_without_uploads_gets_an_empty_list(db):
-    add_document(db, "someone-else", OTHER_USER_ID, "processed", datetime(2026, 12, 1))
+    add_document(db, "someone-else", [OTHER_USER_ID], "processed", datetime(2026, 12, 1))
     response = get_my_documents(make_token())
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_shared_deck_is_listed_for_every_owner(db):
+    add_document(db, "shared", [OTHER_USER_ID, USER_ID], "processed", datetime(2026, 12, 1), problems=3)
+    for user_id in (USER_ID, OTHER_USER_ID):
+        rows = get_my_documents(make_token(user_id)).json()
+        assert [(row["filename"], row["problem_count"]) for row in rows] == [("shared.pdf", 3)]
+
+
+def test_upload_adds_the_deck_to_my_documents(db, pdf_bytes):
+    response = upload(pdf_bytes, make_token())
+    assert response.status_code == 200
+    rows = get_my_documents(make_token()).json()
+    assert [row["document_id"] for row in rows] == [response.json()["document_id"]]
+    assert rows[0]["status"] == "uploaded"
+
+
+def test_processed_deck_uploaded_again_by_another_user_is_listed_for_both(db, pdf_bytes):
+    first = upload(pdf_bytes, make_token(OTHER_USER_ID)).json()
+    document = db.query(Document).one()
+    document.status = "processed"  # as if OTHER_USER_ID found its problems already
+    document.problems = [Problem(position=1, title="Problem 1", given="", asked="", concept="")]
+    db.commit()
+
+    second = upload(pdf_bytes, make_token()).json()
+
+    assert second["document_id"] == first["document_id"]
+    assert second["already_uploaded"] is True and second["status"] == "processed"
+    for user_id in (USER_ID, OTHER_USER_ID):
+        rows = get_my_documents(make_token(user_id)).json()
+        assert [(row["document_id"], row["status"], row["problem_count"]) for row in rows] == [
+            (first["document_id"], "processed", 1)
+        ]
+
+
+def test_uploading_the_same_file_twice_lists_it_once(db, pdf_bytes):
+    upload(pdf_bytes, make_token())
+    upload(pdf_bytes, make_token())
+    assert len(get_my_documents(make_token()).json()) == 1
+
+
+def test_guest_upload_is_in_no_list(db, pdf_bytes):
+    assert upload(pdf_bytes, None).status_code == 200
+    assert db.query(UserDocument).count() == 0
+
+
+def test_link_first_uploaders_keeps_older_uploads_listed(engine, db):
+    older = add_document(db, "older", [], "processed", datetime(2026, 11, 1))
+    older.uploaded_by = USER_ID  # uploaded before user_documents existed
+    db.commit()
+
+    link_first_uploaders(engine)
+
+    rows = get_my_documents(make_token()).json()
+    assert [row["filename"] for row in rows] == ["older.pdf"]
+    assert rows[0]["added_at"].startswith("2026-11-01")

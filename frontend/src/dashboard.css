@@ -408,6 +408,39 @@ html:has(.dashboard) {
   color: var(--db-muted);
 }
 
+/* A section title with a link on the same line, e.g. "My study guides ... View all". */
+.db-section-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Finished guides on the dashboard. The cards reuse the sample card look. */
+.db-guides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.dashboard .db-guide-card {
+  min-height: 150px;
+}
+
+.db-guide-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.db-guide-meta {
+  font-size: 13px;
+  color: var(--db-muted);
+}
+
 .db-empty {
   display: flex;
   flex-wrap: wrap;
@@ -506,7 +539,8 @@ html:has(.dashboard) {
 }
 
 @media (min-width: 720px) {
-  .db-samples {
+  .db-samples,
+  .db-guides {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

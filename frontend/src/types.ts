@@ -56,7 +56,7 @@ export interface MyDocument {
   page_count: number;
   status: "uploaded" | "processed"; // "processed": the problems were found, so the guide opens
   problem_count: number;
-  created_at: string; // ISO date and time
+  added_at: string; // ISO date and time this user uploaded the deck
 }
 
 // One card in the "Try a sample" section of the upload page.

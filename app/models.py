@@ -3,6 +3,7 @@
 documents 1──* document_files (the uploaded PDF itself, in pieces of at most 2 MB)
 documents 1──* pages          (the text of each PDF page, used by the quote check)
 documents 1──* problems       (example problems found in the deck)
+documents 1──* user_documents (the accounts that have this deck in "My study guides")
 problems  1──* steps          (numbered solution steps, each linked to a page)
 """
 
@@ -45,6 +46,7 @@ class Document(Base):
     message: Mapped[str | None] = mapped_column(String(500))
     model_name: Mapped[str | None] = mapped_column(String(100))  # which Gemini model made the result
     # Supabase user id of whoever uploaded the file first. None = a guest upload, or older.
+    # Who sees the deck in "My study guides" is kept in user_documents, not here.
     uploaded_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     processed_at: Mapped[datetime | None]
@@ -70,6 +72,19 @@ class DocumentFile(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     piece: Mapped[int]  # 0, 1, 2 ... joined in this order to rebuild the PDF
     data: Mapped[bytes] = mapped_column(MEDIUMBLOB)  # at most 2 MB per piece
+
+
+class UserDocument(Base):
+    """A deck in one account's "My study guides". Identical files share one document, so one
+    document can belong to many accounts: everyone who uploaded it while signed in."""
+
+    __tablename__ = "user_documents"
+    __table_args__ = (UniqueConstraint("user_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)  # Supabase user id
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    added_at: Mapped[datetime] = mapped_column(default=utc_now)  # when this user uploaded it
 
 
 class Page(Base):
@@ -168,3 +183,13 @@ def upgrade_old_tables(engine: Engine) -> None:
                         {"public_id": new_public_id(), "id": document_id},
                     )
                 connection.execute(text("CREATE UNIQUE INDEX uq_documents_public_id ON documents (public_id)"))
+
+
+def link_first_uploaders(engine: Engine) -> None:
+    """Fill a new user_documents table from documents.uploaded_by, so decks uploaded before the
+    table existed stay in their uploader's list. Call it only when the table was just created."""
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO user_documents (user_id, document_id, added_at) "
+            "SELECT uploaded_by, id, created_at FROM documents WHERE uploaded_by IS NOT NULL"
+        ))

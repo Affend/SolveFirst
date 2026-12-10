@@ -192,7 +192,7 @@ class MyDocumentOut(BaseModel):
     page_count: int
     status: str  # "uploaded" or "processed"
     problem_count: int
-    created_at: datetime
+    added_at: datetime  # when this user uploaded the deck
 
 
 class UploadResponse(BaseModel):
