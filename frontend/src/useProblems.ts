@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError, getProblems, toApiError } from "./api";
 import type { ProblemsResult } from "./types";
 
@@ -31,8 +31,12 @@ export function useProblems(documentId: string) {
     };
   }, [documentId, requestKey]);
 
-  // No answer yet for the current request (first visit, other deck, or "Try again"): loading.
-  const state: ProblemsState =
-    answer?.key === requestKey ? answer.state : { status: "loading" };
-  return { state, retry: () => setAttempt((n) => n + 1) };
+  let state: ProblemsState;
+  if (answer?.key === requestKey) state = answer.state;
+  // Loading the same deck again: keep its problems on screen instead of a loading line.
+  else if (answer?.state.status === "ready" && answer.key.split("#")[0] === documentId) state = answer.state;
+  // No answer yet for the current request (first visit, other deck, or "Try again" after an error).
+  else state = { status: "loading" };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { state, retry };
 }

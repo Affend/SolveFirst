@@ -1,0 +1,11 @@
+# TiDB settings. The main log goes to stderr (docker compose logs tidb).
+
+[log]
+# Slow queries (over 300 ms) go to their own file. TiDB keeps no other data on its disk,
+# so the file is lost when the container is made again.
+slow-query-file = "/data/tidb-slow.log"
+
+[log.file]
+# Rotate the slow query log at 100 MB and keep at most 3 old files.
+max-size = 100
+max-backups = 3

@@ -1,0 +1,11 @@
+# Backend (FastAPI) lives at the repo root; the React app lives in frontend/.
+projects:
+  backend: '.'
+  frontend: 'frontend'
+
+# A task name without a project, e.g. `moon run dev`, runs in this project.
+defaultProject: 'backend'
+
+vcs:
+  client: 'git'
+  defaultBranch: 'main'

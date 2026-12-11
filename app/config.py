@@ -48,6 +48,18 @@ def _thinking_level(value: str | None) -> str | None:
     return level
 
 
+def _flag(name: str, default: bool) -> bool:
+    """A yes/no setting: true/false, yes/no, 1/0 or on/off. Empty means the default."""
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return default
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise RuntimeError(f"{name} must be true or false.")
+
+
 def _project_path(path_text: str) -> Path:
     """Turn a path from .env into an absolute path; relative paths start at the project root."""
     path = Path(path_text)
@@ -67,10 +79,20 @@ class Settings:
     tidb_user: str
     tidb_password: str
     tidb_database: str
+    tidb_ssl: bool  # False only for the local TiDB in compose.dev.yml, which has no TLS
     tidb_ca_path: Path
+    # S3 bucket for the uploaded PDFs. On AWS, s3_endpoint_url is None.
+    s3_endpoint_url: str | None  # e.g. http://localhost:9000 for RustFS from compose.dev.yml
+    s3_region: str
+    s3_bucket: str
+    s3_access_key_id: str
+    s3_secret_access_key: str
     max_upload_mb: int
     upload_dir: Path
     frontend_origins: tuple[str, ...]  # web addresses allowed to call this API from a browser
+    # Sign-in with Supabase. None = sign-in is off: guests still work, tokens get 503.
+    supabase_url: str | None  # e.g. https://abcd1234.supabase.co
+    supabase_jwt_secret: str | None  # only for projects that still sign tokens with HS256
 
 
 settings = Settings(
@@ -87,9 +109,16 @@ settings = Settings(
     tidb_user=_required("TIDB_USER"),
     tidb_password=_required("TIDB_PASSWORD"),
     tidb_database=_required("TIDB_DATABASE"),
+    # TiDB Cloud only accepts encrypted connections, so SSL is on unless TIDB_SSL=false.
+    tidb_ssl=_flag("TIDB_SSL", default=True),
     # Optional. Empty = use certifi's certificate list, which includes the one TiDB Cloud uses
     # (ISRG Root X1), so the server needs no certificate file.
     tidb_ca_path=_project_path(os.environ["TIDB_CA_PATH"]) if os.getenv("TIDB_CA_PATH") else Path(certifi.where()),
+    s3_endpoint_url=os.getenv("S3_ENDPOINT_URL", "").strip().rstrip("/") or None,
+    s3_region=os.getenv("S3_REGION", "").strip() or "us-east-1",
+    s3_bucket=_required("S3_BUCKET"),
+    s3_access_key_id=_required("S3_ACCESS_KEY_ID"),
+    s3_secret_access_key=_required("S3_SECRET_ACCESS_KEY"),
     max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "30")),
     upload_dir=PROJECT_ROOT / "uploads",
     # The Vite dev server runs on port 5173. Comma-separated list if you need others.
@@ -98,4 +127,6 @@ settings = Settings(
         for origin in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
         if origin.strip()
     ),
+    supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/") or None,
+    supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip() or None,
 )

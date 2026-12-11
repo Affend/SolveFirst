@@ -36,6 +36,7 @@ export interface Problem {
   concept: string;
   steps: Step[];
   final_answer: string | null;
+  ai_generated: boolean; // an AI practice example based on a slide, not an example from the slides
 }
 
 export interface ProblemsResult {
@@ -45,8 +46,21 @@ export interface ProblemsResult {
   model_name: string | null; // the Gemini model that found these problems
   is_sample: boolean; // a stored demo sample: opens without an AI call, can't be re-processed
   cached: boolean;
+  ai_examples: boolean; // made with "AI practice examples" turned on
   message: string;
   problems: Problem[];
+  processing_started_at: string | null; // ISO time (UTC) while the deck is being processed again
+}
+
+// One deck in the signed-in user's "My study guides" list.
+export interface MyDocument {
+  document_id: string;
+  filename: string;
+  page_count: number;
+  status: "uploaded" | "processed"; // "processed": the problems were found, so the guide opens
+  problem_count: number;
+  added_at: string; // ISO date and time this user uploaded the deck
+  processing_started_at: string | null; // ISO time (UTC) while the deck is being processed
 }
 
 // One card in the "Try a sample" section of the upload page.

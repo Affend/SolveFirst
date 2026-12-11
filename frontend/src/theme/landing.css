@@ -1,0 +1,68 @@
+/* Theme tokens for the landing screens. Only @theme, @utility, @custom-variant and small
+   @layer base rules that utilities cannot express belong here. */
+
+@theme {
+  --color-lp-bg: #0c0b15;
+  --color-lp-bg-header: #0f0d19;
+  --color-lp-bg-band: #11101c;
+  --color-lp-bg-band-alt: #110f1d;
+  --color-lp-surface: #141220;
+  --color-lp-surface-raised: #191628;
+  --color-lp-border: #272439;
+  --color-lp-border-strong: #343049;
+  --color-lp-text: #f5f3fb;
+  --color-lp-muted: #a7a4bc;
+  --color-lp-faint: #9791ac;
+  --color-lp-accent: #baa4ff;
+  --color-lp-accent-soft: #271d3d;
+  --color-lp-primary-top: #7750de;
+  --color-lp-primary-bottom: #6940c9;
+}
+
+/* Page gutter: --lp-gutter is set on the page root (20px, 48px from 760px, 120px from 1040px).
+   Content stays 1200px wide and centered on larger screens. */
+@utility lp-gutter-x {
+  padding-inline: max(var(--lp-gutter), calc((100% - 1200px) / 2));
+}
+
+/* Small uppercase label. Add a text color class next to it. */
+@utility lp-mono-label {
+  font-family: var(--font-plex);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.114em;
+}
+
+/* The technical grid: 50px squares under a violet glow that fades into the page. */
+@utility lp-hero-grid {
+  background-image:
+    linear-gradient(to right, rgba(163, 136, 246, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(163, 136, 246, 0.07) 1px, transparent 1px),
+    radial-gradient(
+      ellipse 60% 145% at 50% 52%,
+      #24183f 0%,
+      rgba(12, 11, 21, 0) 100%
+    );
+  background-size:
+    50px 50px,
+    50px 50px,
+    auto;
+  background-position:
+    center top,
+    center top,
+    0 0;
+}
+
+@layer base {
+  /* Lenis smooths the anchor jumps (see __root.tsx) and stops this far above each section,
+     clear of the sticky header. No scroll-behavior: smooth here, it would fight Lenis. */
+  html:has([data-landing]) {
+    scroll-padding-top: 88px;
+  }
+
+  [data-landing] a:focus-visible,
+  [data-landing] button:focus-visible {
+    outline: 2px solid var(--color-lp-accent);
+    outline-offset: 3px;
+  }
+}

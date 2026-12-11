@@ -13,7 +13,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from app.config import settings
-from app.schemas import ExtractionResult
+from app.schemas import ExtractionResult, ExtractionWithAiExamples
 
 logger = logging.getLogger("solvefirst.gemini")
 
@@ -77,6 +77,23 @@ Rules:
    reason, given, asked, concept and final_answer, write normal sentences and put math
    inside $...$, for example "The dynamic range is $DR = 6$ V."
 7. Follow the notation and the language of the slides.
+"""
+
+# The most AI practice examples we ask for: each one is a full worked solution, and a long
+# answer takes longer and can hit the model's output limit.
+MAX_AI_EXAMPLES = 8
+
+# Added after INSTRUCTION when the student turns on "AI practice examples".
+AI_EXAMPLES_INSTRUCTION = f"""8. AI practice examples. Rule 1 still applies to "problems": put only the examples from
+   the slides there. In "ai_examples", also write NEW practice problems of your own:
+   - Base each one on one slide that teaches a concept, formula or method that can be
+     practised (with or without an example of its own in the slides). Set its
+     page_number to the n of that slide's "=== PAGE n ===" marker.
+   - Use new values or a new situation. Do not copy an example that is in the slides.
+   - Write at most one per concept and at most {MAX_AI_EXAMPLES} in total, in the order of
+     their slides. If no slide teaches something that can be practised, return [].
+   - Solve each one with the same full working as rules 2 to 6. Every step has
+     ai_derived = true and cites the page that explains its method, as in rule 3.
 """
 
 
@@ -184,26 +201,47 @@ def extra_options(thinking_level: str | None) -> dict:
     return {}
 
 
-def extract_problems(pdf_bytes: bytes, page_texts: list[str]) -> tuple[ExtractionResult, str]:
+def extract_problems(
+    pdf_bytes: bytes, page_texts: list[str], use_lite: bool = False, ai_examples: bool = False
+) -> tuple[ExtractionResult, str]:
     """Send the PDF and its page text to Gemini. Returns the problems and the model that found them.
+
+    ai_examples=True also asks for new practice examples, each based on one slide. The result is
+    then an ExtractionWithAiExamples.
 
     If GEMINI_MODEL is overloaded (500/503) or out of quota (429) and GEMINI_FALLBACK_MODEL is
     set, the same request goes once to the fallback model. A timeout does not switch models:
     the student has already waited GEMINI_TIMEOUT_SECONDS by then.
+
+    use_lite=True sends the request straight to GEMINI_FALLBACK_MODEL, with no second try.
+    The caller checks first that a fallback model is set.
     """
+    if use_lite:
+        lite = settings.gemini_fallback_model
+        if not lite:
+            raise ValueError("use_lite needs GEMINI_FALLBACK_MODEL")
+        return _ask_model(lite, settings.gemini_fallback_thinking_level, pdf_bytes, page_texts, ai_examples), lite
+
     model = settings.gemini_model
     try:
-        return _ask_model(model, settings.gemini_thinking_level, pdf_bytes, page_texts), model
+        return _ask_model(model, settings.gemini_thinking_level, pdf_bytes, page_texts, ai_examples), model
     except (GeminiBusyError, GeminiQuotaError):
         fallback = settings.gemini_fallback_model
         if not fallback or fallback == model:
             raise
         logger.warning("%s is overloaded or out of quota; trying the fallback model %s.", model, fallback)
-    return _ask_model(fallback, settings.gemini_fallback_thinking_level, pdf_bytes, page_texts), fallback
+    return (
+        _ask_model(fallback, settings.gemini_fallback_thinking_level, pdf_bytes, page_texts, ai_examples),
+        fallback,
+    )
 
 
-def _ask_model(model: str, thinking_level: str | None, pdf_bytes: bytes, page_texts: list[str]) -> ExtractionResult:
+def _ask_model(
+    model: str, thinking_level: str | None, pdf_bytes: bytes, page_texts: list[str], ai_examples: bool
+) -> ExtractionResult:
     """One request to one model (the client retries once on overload). Raises GeminiError."""
+    schema = ExtractionWithAiExamples if ai_examples else ExtractionResult
+    instruction = INSTRUCTION + AI_EXAMPLES_INSTRUCTION if ai_examples else INSTRUCTION
     try:
         interaction = client.interactions.create(
             model=model,
@@ -214,13 +252,13 @@ def _ask_model(model: str, thinking_level: str | None, pdf_bytes: bytes, page_te
                     "data": base64.b64encode(pdf_bytes).decode("ascii"),
                     "mime_type": "application/pdf",
                 },
-                {"type": "text", "text": INSTRUCTION + "\n\n" + build_page_text(page_texts)},
+                {"type": "text", "text": instruction + "\n\n" + build_page_text(page_texts)},
             ],
             # Structured output: Gemini must answer with JSON that matches our Pydantic schema.
             response_format={
                 "type": "text",
                 "mime_type": "application/json",
-                "schema": ExtractionResult.model_json_schema(),
+                "schema": schema.model_json_schema(),
             },
             # Do not keep the student's slides on Google's servers; we never continue the chat.
             store=False,
@@ -235,7 +273,7 @@ def _ask_model(model: str, thinking_level: str | None, pdf_bytes: bytes, page_te
         raise _translate_error(exc) from exc
 
     try:
-        return ExtractionResult.model_validate_json(interaction.output_text or "")
+        return schema.model_validate_json(interaction.output_text or "")
     except ValidationError as exc:
         logger.error("%s's answer did not match the schema (%s errors).", model, exc.error_count())
         raise GeminiError() from exc

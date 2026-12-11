@@ -1,0 +1,37 @@
+/* Theme tokens for the workspace screens (dashboard, my study guides, sample decks).
+   Only @theme, @utility, @custom-variant and small @layer base rules that utilities cannot
+   express belong here. The names start with db- so they never clash with the shadcn tokens. */
+
+@theme {
+  --color-db-bg: #0f0d19;
+  --color-db-sidebar: #14101f;
+  --color-db-surface: #181424;
+  --color-db-border: #2d263d;
+  --color-db-tile: #2b2043;
+  --color-db-text: #f5f3fb;
+  --color-db-muted: #a7a4bc;
+  --color-db-body: #d6d2e6; /* long reading text on a card: brighter than muted, softer than text */
+  --color-db-accent: #c5b2ff;
+  --color-db-primary: #7e54e4;
+  --color-db-primary-hover: #8d66ec;
+  --color-db-line: #47365e; /* a stronger border: card hover, the "what you get" box */
+  --color-db-line-hover: #5c4880; /* button hover and search box focus */
+  --color-db-well: #100d1a; /* a box sunk into a card: a slide, the working of a step */
+  --color-db-notice: #211831; /* the info notice above the solution */
+  --color-db-notice-line: #403053;
+  --color-db-warn: #d9b68d; /* a check to do: AI-derived step, unverified page reference */
+}
+
+@layer base {
+  /* Lenis glides to #my-study-guides and #sample-decks and stops this far above them. */
+  html:has([data-workspace]) {
+    scroll-padding-top: 24px;
+    /* Keep room for the scrollbar on short pages too, so the centered column does not shift. */
+    scrollbar-gutter: stable;
+  }
+
+  [data-workspace] :is(a, button, input):focus-visible {
+    outline: 2px solid var(--color-db-accent);
+    outline-offset: 3px;
+  }
+}

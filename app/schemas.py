@@ -9,6 +9,7 @@ with inline math written as $...$, e.g. "The dynamic range is $DR = 6$ V."
 """
 
 import re
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -47,16 +48,22 @@ def tidy_latex(latex: str) -> str:
 
 # ---------- Part 1: what Gemini must return ----------
 
+# Added to every text field's description. The frontend renders only math inside $...$:
+# without the $ signs, LaTeX such as \frac{1}{x} shows as raw source text.
+_INLINE_MATH = " Put any math inside $...$, e.g. \"$DR = 6$ V\"."
+
 
 class ExtractedStep(BaseModel):
-    text: str = Field(description="What this step does, in one short sentence.")
+    text: str = Field(description="What this step does, in one short sentence." + _INLINE_MATH)
     formula: str = Field(description="The formula used, in LaTeX without $. Empty string if none.")
     work: list[str] = Field(
         description="The substitution and calculation in LaTeX without $, one line per item, "
         'e.g. ["DR = x_{max} - x_{min}", "= 3 - (-3) = 6"]. Empty list if nothing is computed.'
     )
-    result: str = Field(description="The value obtained in this step, with units. Empty string if none.")
-    reason: str = Field(description="Why this step is needed.")
+    result: str = Field(
+        description="The value obtained in this step, with units. Empty string if none." + _INLINE_MATH
+    )
+    reason: str = Field(description="Why this step is needed." + _INLINE_MATH)
     page_number: int = Field(
         description="The n of the '=== PAGE n ===' marker where this step or its result is shown. "
         "For AI-derived steps, the page that explains the rule, formula or method the step applies "
@@ -92,11 +99,13 @@ class ExtractedProblem(BaseModel):
     page_number: int = Field(
         description="The n of the '=== PAGE n ===' marker where the problem statement is shown."
     )
-    given: str = Field(description="What is known in the problem.")
-    asked: str = Field(description="What must be found.")
-    concept: str = Field(description="The main concept or formula used.")
+    given: str = Field(description="What is known in the problem." + _INLINE_MATH)
+    asked: str = Field(description="What must be found." + _INLINE_MATH)
+    concept: str = Field(description="The main concept or formula used." + _INLINE_MATH)
     steps: list[ExtractedStep] = Field(description="The solution steps, in order.")
-    final_answer: str = Field(description="The final answer in one sentence, with value and units.")
+    final_answer: str = Field(
+        description="The final answer in one sentence, with value and units." + _INLINE_MATH
+    )
 
     @field_validator("given", "asked", "concept", "final_answer")
     @classmethod
@@ -107,6 +116,16 @@ class ExtractedProblem(BaseModel):
 class ExtractionResult(BaseModel):
     problems: list[ExtractedProblem] = Field(
         description="Example problems that already appear in the slides. Empty if there are none."
+    )
+
+
+class ExtractionWithAiExamples(ExtractionResult):
+    """The shape we ask for when the student turns on "AI practice examples" in the upload dialog."""
+
+    ai_examples: list[ExtractedProblem] = Field(
+        description="New practice examples written by you, each based on one slide that teaches a "
+        "concept, formula or method. page_number is that slide. Empty if no slide teaches something "
+        "that can be practised."
     )
 
 
@@ -162,6 +181,7 @@ class ProblemOut(BaseModel):
     concept: str
     steps: list[StepOut]
     final_answer: str | None
+    ai_generated: bool  # an AI practice example based on a slide, not an example from the slides
 
 
 class ProblemsResponse(BaseModel):
@@ -171,8 +191,10 @@ class ProblemsResponse(BaseModel):
     model_name: str | None  # the Gemini model that found these problems
     is_sample: bool  # a stored demo sample: opens without an AI call, can't be re-processed
     cached: bool  # True when the result came from the database, not a new Gemini call
+    ai_examples: bool  # the result was made with "AI practice examples" turned on
     message: str
     problems: list[ProblemOut]
+    processing_started_at: datetime | None = None  # set while the deck is being processed again
 
 
 class SampleOut(BaseModel):
@@ -183,6 +205,18 @@ class SampleOut(BaseModel):
     model_name: str | None
 
 
+class MyDocumentOut(BaseModel):
+    """One row of the signed-in user's "My study guides" list."""
+
+    document_id: str
+    filename: str
+    page_count: int
+    status: str  # "uploaded" or "processed"
+    problem_count: int
+    added_at: datetime  # when this user uploaded the deck
+    processing_started_at: datetime | None = None  # set while the deck is being processed (UTC)
+
+
 class UploadResponse(BaseModel):
     document_id: str  # the random public id used in web addresses
     filename: str
@@ -191,3 +225,11 @@ class UploadResponse(BaseModel):
     status: str
     already_uploaded: bool  # True when this exact file was uploaded before
     warning: str | None = None
+
+
+class MeOut(BaseModel):
+    """The signed-in user, as the backend sees them from their access token."""
+
+    id: str  # Supabase user id
+    email: str | None
+    name: str | None

@@ -1,0 +1,74 @@
+# Backend: FastAPI app in app/, tests in tests/.
+# Python is not managed by moon. Tasks use ./.venv when it exists (create it with `moon run backend:install`), otherwise `python` from PATH (e.g. conda).
+id: 'backend'
+language: 'python'
+layer: 'application'
+stack: 'backend'
+
+fileGroups:
+  sources:
+    - 'app/**/*'
+  tests:
+    - 'tests/**/*'
+    - 'pytest.ini'
+
+tasks:
+  # Local TiDB and RustFS (S3) in Docker. Data stays in Docker volumes between runs.
+  services-up:
+    script: 'docker compose -f compose.dev.yml up -d --build --wait'
+    toolchains: 'system'
+    options:
+      cache: false
+      runInCI: false
+
+  services-down:
+    script: 'docker compose -f compose.dev.yml down'
+    toolchains: 'system'
+    options:
+      cache: false
+      runInCI: false
+
+  # `moon run dev`: everything for local development. Starts TiDB and RustFS, waits until both
+  # are healthy, then runs the API (port 8000) and the web app (port 5173) side by side.
+  dev:
+    command: 'noop'
+    preset: 'server'
+    deps:
+      - '~:api'
+      - 'frontend:dev'
+
+  # The API only. Restarts on changes to any .py file and to .env (settings are read once at
+  # startup). Starts the local TiDB and RustFS first, and waits until both are healthy.
+  api:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --reload --reload-include .env --port 8000'
+    toolchains: 'system'
+    preset: 'server'
+    deps:
+      - '~:services-up'
+
+  start:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m uvicorn app.main:app --host 0.0.0.0 --port 8000'
+    toolchains: 'system'
+    preset: 'server'
+
+  install:
+    script: >-
+      if command -v uv >/dev/null; then
+      uv venv --allow-existing .venv && uv pip install --python .venv/bin/python -r requirements.txt;
+      else
+      python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt;
+      fi
+    toolchains: 'system'
+    inputs:
+      - 'requirements.txt'
+    options:
+      cache: false
+      runInCI: false
+
+  test:
+    script: 'PY=python; [ -x .venv/bin/python ] && PY=.venv/bin/python; $PY -m pytest'
+    toolchains: 'system'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - 'requirements.txt'

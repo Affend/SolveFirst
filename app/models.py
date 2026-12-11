@@ -1,8 +1,9 @@
 """The database tables.
 
-documents 1──* document_files (the uploaded PDF itself, in pieces of at most 2 MB)
+documents 1──* document_files (old: the PDF in pieces, from before PDFs moved to S3)
 documents 1──* pages          (the text of each PDF page, used by the quote check)
 documents 1──* problems       (example problems found in the deck)
+documents 1──* user_documents (the accounts that have this deck in "My study guides")
 problems  1──* steps          (numbered solution steps, each linked to a page)
 """
 
@@ -37,15 +38,23 @@ class Document(Base):
     # Demo samples: stored results that open instantly and can't be re-processed.
     is_sample: Mapped[bool] = mapped_column(default=False, server_default=false())
     filename: Mapped[str] = mapped_column(String(255))
-    stored_path: Mapped[str] = mapped_column(String(500))  # e.g. uploads/<sha256>.pdf
+    stored_path: Mapped[str] = mapped_column(String(500))  # disk cache, e.g. uploads/<sha256>.pdf
     # Same file uploaded twice -> same document, so we never pay Gemini twice for it.
     file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     page_count: Mapped[int]
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # "uploaded" or "processed"
     message: Mapped[str | None] = mapped_column(String(500))
     model_name: Mapped[str | None] = mapped_column(String(100))  # which Gemini model made the result
+    # The result was made with "AI practice examples" turned on: Gemini also wrote new examples.
+    ai_examples: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Supabase user id of whoever uploaded the file first. None = a guest upload, or older.
+    # Who sees the deck in "My study guides" is kept in user_documents, not here.
+    uploaded_by: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
     processed_at: Mapped[datetime | None]
+    # When the processing that runs now started (whole seconds, UTC), so every tab and a reloaded
+    # page show the same timer. None when no processing runs. See processing_since() in main.py.
+    processing_started_at: Mapped[datetime | None]
 
     pages: Mapped[list["Page"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", order_by="Page.page_number"
@@ -59,7 +68,10 @@ class Document(Base):
 
 
 class DocumentFile(Base):
-    """The uploaded PDF, stored in TiDB in pieces (see app/pdf_store.py for why)."""
+    """Old storage: the uploaded PDF in TiDB, in pieces of at most 2 MB.
+
+    New uploads go to the S3 bucket (see app/pdf_store.py). The backend only reads this table,
+    to copy old PDFs into the bucket at startup."""
 
     __tablename__ = "document_files"
     __table_args__ = (UniqueConstraint("document_id", "piece"),)
@@ -68,6 +80,19 @@ class DocumentFile(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     piece: Mapped[int]  # 0, 1, 2 ... joined in this order to rebuild the PDF
     data: Mapped[bytes] = mapped_column(MEDIUMBLOB)  # at most 2 MB per piece
+
+
+class UserDocument(Base):
+    """A deck in one account's "My study guides". Identical files share one document, so one
+    document can belong to many accounts: everyone who uploaded it while signed in."""
+
+    __tablename__ = "user_documents"
+    __table_args__ = (UniqueConstraint("user_id", "document_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)  # Supabase user id
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    added_at: Mapped[datetime] = mapped_column(default=utc_now)  # when this user uploaded it
 
 
 class Page(Base):
@@ -94,6 +119,8 @@ class Problem(Base):
     asked: Mapped[str] = mapped_column(Text)
     concept: Mapped[str] = mapped_column(Text)
     final_answer: Mapped[str | None] = mapped_column(Text)  # one sentence; math inside $...$
+    # A new practice example Gemini wrote from the slide on page_number, not one from the slides.
+    ai_generated: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     document: Mapped[Document] = relationship(back_populates="problems")
     steps: Mapped[list["Step"]] = relationship(
@@ -130,6 +157,10 @@ NEW_COLUMNS = [
     ("steps", "result", "TEXT NULL"),
     ("documents", "is_sample", "BOOLEAN NOT NULL DEFAULT FALSE"),  # Milestone 3: demo samples
     ("documents", "public_id", "VARCHAR(32) NULL"),  # Milestone 3: unguessable web id
+    ("documents", "uploaded_by", "VARCHAR(36) NULL"),  # sign-in: Supabase user id of the uploader
+    ("documents", "ai_examples", "BOOLEAN NOT NULL DEFAULT FALSE"),  # AI practice examples
+    ("problems", "ai_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("documents", "processing_started_at", "DATETIME NULL"),  # processing status for every tab
 ]
 
 
@@ -165,3 +196,13 @@ def upgrade_old_tables(engine: Engine) -> None:
                         {"public_id": new_public_id(), "id": document_id},
                     )
                 connection.execute(text("CREATE UNIQUE INDEX uq_documents_public_id ON documents (public_id)"))
+
+
+def link_first_uploaders(engine: Engine) -> None:
+    """Fill a new user_documents table from documents.uploaded_by, so decks uploaded before the
+    table existed stay in their uploader's list. Call it only when the table was just created."""
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO user_documents (user_id, document_id, added_at) "
+            "SELECT uploaded_by, id, created_at FROM documents WHERE uploaded_by IS NOT NULL"
+        ))

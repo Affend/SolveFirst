@@ -1,4 +1,8 @@
-"""Connection to TiDB Cloud through SQLAlchemy, using the same SSL setup as test_tidb.py."""
+"""Connection to TiDB through SQLAlchemy.
+
+TiDB Cloud needs SSL (the same setup as test_tidb.py). The local TiDB from compose.dev.yml has
+no TLS, so .env sets TIDB_SSL=false for it.
+"""
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
@@ -20,7 +24,7 @@ database_url = URL.create(
 engine = create_engine(
     database_url,
     # TiDB Cloud only accepts encrypted connections. Same as test_tidb.py.
-    connect_args={"ssl": {"ca": str(settings.tidb_ca_path)}},
+    connect_args={"ssl": {"ca": str(settings.tidb_ca_path)}} if settings.tidb_ssl else {},
     # TiDB Cloud closes idle connections. These two settings make SQLAlchemy test a
     # connection before using it and replace old ones, instead of failing a request.
     pool_pre_ping=True,

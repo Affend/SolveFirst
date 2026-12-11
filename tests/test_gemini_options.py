@@ -128,3 +128,29 @@ def test_fallback_error_is_shown_when_both_models_fail(monkeypatch):
     fake_gemini(monkeypatch, {"main": FakeApiError(503), "backup": FakeApiError(429)})
     with pytest.raises(gemini.GeminiQuotaError):
         gemini.extract_problems(b"%PDF-test", ["page one"])
+
+
+# use_lite: the student chose Flash-Lite in the upload dialog
+
+
+def test_lite_goes_straight_to_the_fallback_model(monkeypatch):
+    use_settings(
+        monkeypatch,
+        gemini_model="main",
+        gemini_thinking_level=None,
+        gemini_fallback_model="backup",
+        gemini_fallback_thinking_level="high",
+    )
+    calls = fake_gemini(monkeypatch, {"main": EMPTY_ANSWER, "backup": EMPTY_ANSWER})
+    _, model = gemini.extract_problems(b"%PDF-test", ["page one"], use_lite=True)
+    assert model == "backup"
+    assert [call["model"] for call in calls] == ["backup"]
+    assert calls[0]["generation_config"] == {"thinking_level": "high"}
+
+
+def test_lite_does_not_retry_with_the_main_model(monkeypatch):
+    use_settings(monkeypatch, gemini_model="main", gemini_fallback_model="backup")
+    calls = fake_gemini(monkeypatch, {"main": EMPTY_ANSWER, "backup": FakeApiError(503)})
+    with pytest.raises(gemini.GeminiBusyError):
+        gemini.extract_problems(b"%PDF-test", ["page one"], use_lite=True)
+    assert [call["model"] for call in calls] == ["backup"]

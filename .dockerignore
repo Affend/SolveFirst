@@ -1,0 +1,18 @@
+# Keep secrets, local data and tools out of the Docker build context.
+.env
+.env.*
+!.env.example
+certs/
+uploads/
+.git/
+.github/
+.venv/
+.pytest_cache/
+.moon/
+.vscode/
+.claude/
+**/__pycache__/
+**/*.pyc
+frontend/
+tests/
+graphify-out/

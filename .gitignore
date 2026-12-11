@@ -1,5 +1,7 @@
 # Secrets: never commit these
 .env
+.env.*
+!.env.example
 certs/
 
 # Uploaded slide decks (student files stay on the local machine)
@@ -9,3 +11,7 @@ uploads/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# moon
+.moon/cache
+.moon/docs

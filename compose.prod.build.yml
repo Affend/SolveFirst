@@ -1,0 +1,31 @@
+# Builds the production images from this checkout instead of pulling them. Use it only when
+# the prebuilt images cannot be used, e.g. to test a change to a Dockerfile before you push it:
+#
+#   docker compose -f compose.prod.yml -f compose.prod.build.yml --env-file .env.production build
+#   docker compose -f compose.prod.yml -f compose.prod.build.yml --env-file .env.production up -d --wait
+#
+# The images get the same names as the prebuilt ones, so a later "pull" replaces them.
+# TIDB_VERSION must match TIDB_IMAGE_TAG (default v8.5.8).
+
+x-tidb-build: &tidb-build
+  context: ./docker/tidb-cluster
+  args:
+    TIDB_VERSION: ${TIDB_IMAGE_TAG:-v8.5.8}
+
+services:
+  pd:
+    build:
+      <<: *tidb-build
+      target: pd
+  tikv:
+    build:
+      <<: *tidb-build
+      target: tikv
+  tidb:
+    build:
+      <<: *tidb-build
+      target: tidb
+  api:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile

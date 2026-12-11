@@ -1,0 +1,30 @@
+/* Theme tokens for the signin screens. Only @theme, @utility, @custom-variant and small
+   @layer base rules that utilities cannot express belong here. */
+
+@theme {
+  --color-si-bg: #0f0d19;
+  --color-si-border: #352946;
+  --color-si-text: #f5f3fb;
+  --color-si-muted: #a7a4bc;
+  --color-si-accent: #baa4ff;
+  --color-si-primary: #7e54e4;
+  --color-si-primary-hover: #8d66ec;
+  --color-si-error: #ff9b91;
+
+  /* The sign-in spinner turns slower than the built-in animate-spin (0.9s, not 1s). */
+  --animate-si-spin: si-spin 0.9s linear infinite;
+
+  @keyframes si-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+/* Keyboard focus ring for every link and button on the signin screens. */
+@utility si-focus {
+  &:focus-visible {
+    outline: 2px solid var(--color-si-accent);
+    outline-offset: 3px;
+  }
+}

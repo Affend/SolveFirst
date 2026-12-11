@@ -1,0 +1,44 @@
+# Frontend: React + Vite app, bun with bun.lock.
+id: 'frontend'
+language: 'typescript'
+layer: 'application'
+stack: 'frontend'
+
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'public/**/*'
+    - 'index.html'
+  configs:
+    - 'package.json'
+    - 'package-lock.json'
+    - 'tsconfig*.json'
+    - 'vite.config.ts'
+    - '.oxlintrc.json'
+
+tasks:
+  dev:
+    command: 'vite'
+    preset: 'server'
+
+  build:
+    script: 'tsc -b && vite build'
+    inputs:
+      - '@group(sources)'
+      - '@group(configs)'
+      - '.env*'
+    outputs:
+      - 'dist'
+
+  preview:
+    command: 'vite preview'
+    deps:
+      - '~:build'
+    preset: 'server'
+
+  lint:
+    command: 'oxlint'
+    inputs:
+      - '@group(sources)'
+      - '.oxlintrc.json'
+      - 'package.json'

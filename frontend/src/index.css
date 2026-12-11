@@ -1,0 +1,88 @@
+/* SolveFirst styles. Every screen is styled with Tailwind utility classes in its component.
+   This file holds what utilities cannot: the theme tokens, the shadcn/ui tokens and a few
+   base rules. Each screen family keeps its own tokens in src/theme/. */
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@import "./theme/app.css"; /* upload, problem list, solution view (prefix app-) */
+@import "./theme/landing.css"; /* landing page at / (prefix lp-) */
+@import "./theme/workspace.css"; /* dashboard, study guides, sample decks (prefix db-) */
+@import "./theme/signin.css"; /* sign-in and auth callback (prefix si-) */
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-inter: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-plex: "IBM Plex Mono", ui-monospace, monospace;
+  /* The CSS default, as the old stylesheets used, instead of Tailwind's own curve. */
+  --default-transition-timing-function: ease;
+}
+
+/* shadcn/ui tokens, for the components in src/components/ui. They use the workspace palette. */
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  --radius: 0.5rem;
+  --background: #0f0d19;
+  --foreground: #f5f3fb;
+  --card: #181424;
+  --card-foreground: #f5f3fb;
+  --popover: #181424;
+  --popover-foreground: #f5f3fb;
+  --primary: #7e54e4;
+  --primary-foreground: #f5f3fb;
+  --secondary: #211830;
+  --secondary-foreground: #e3d7ff;
+  --muted: #2b2043;
+  --muted-foreground: #a7a4bc;
+  --accent: #2b2043;
+  --accent-foreground: #f5f3fb;
+  --destructive: #ff9b91;
+  --border: #2d263d;
+  --input: #2d263d;
+  --ring: #c5b2ff;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  * {
+    border-color: var(--border);
+    /* Thin, quiet scrollbars: long equations scroll sideways, and the slide column can scroll. */
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: #070a14;
+    color: #eef1f8;
+    font-family: var(--font-sans);
+    line-height: 1.55;
+  }
+}

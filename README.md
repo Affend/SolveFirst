@@ -23,6 +23,7 @@ GET  /documents/{id}/problems         read the stored problems and steps back fr
 GET  /documents/{id}/pages/{n}/image  one PDF page as a PNG image (shown beside each step)
 GET  /samples                         the demo samples (stored results, no AI call)
 GET  /health                          "is the server up?" for the hosting platform
+GET  /me                              the signed-in user, read from the Supabase access token
 ```
 
 `{id}` is a document's random public id (22 characters, e.g. `wuMCj3RFl3zoaQVjrnPqSg`), not a
@@ -90,7 +91,13 @@ turns it off. See "Which model" below for the measured difference.
 |---|---|
 | `app/main.py` | The endpoints, CORS, and the error handlers |
 | `app/config.py` | Reads `.env` once (secrets are never printed) |
-| `app/database.py` | TiDB connection with SSL, same setup as `test_tidb.py` |
+| `app/database.py` | TiDB connection (SSL for TiDB Cloud, same setup as `test_tidb.py`) |
+| `app/pdf_store.py` | Keeps the uploaded PDFs in the S3 bucket, with `uploads/` as a disk cache |
+| `compose.dev.yml` | Local TiDB and RustFS (S3) for development, all on Alpine images |
+| `compose.prod.yml` | Production backend: the API, a TiDB cluster (PD, TiKV, TiDB) and RustFS, all on Alpine images |
+| `compose.prod.build.yml` | Optional: builds the production images on the server instead of pulling them |
+| `scripts/setup-prod-env.sh` | Makes `.env.production` for `compose.prod.yml` and generates its passwords |
+| `.github/workflows/docker-images.yml` | Builds the production images and pushes them to GitHub Container Registry |
 | `app/models.py` | The four tables: `documents`, `pages`, `problems`, `steps` |
 | `app/schemas.py` | JSON shapes: what Gemini must return, and what our API returns |
 | `app/pdf_text.py` | Checks the file is a real PDF, extracts text per page, renders a page as an image |
@@ -119,7 +126,10 @@ turns it off. See "Which model" below for the measured difference.
 
    - `GEMINI_API_KEY`: from Google AI Studio. `GEMINI_MODEL`: a model name from the Gemini
      models list (the code never hardcodes it).
-   - `TIDB_*`: from the **Connect** dialog of your TiDB Cloud cluster.
+   - `TIDB_*` and `S3_*`: the template has the values for the local services from
+     `compose.dev.yml` (see "Local TiDB and S3 in Docker" below). For TiDB Cloud, use the
+     values from its **Connect** dialog and remove `TIDB_SSL=false`. For AWS S3, leave
+     `S3_ENDPOINT_URL` empty.
    - `TIDB_CA_PATH` (optional): leave it empty, and the backend uses the certificates from the
      `certifi` package, which include ISRG Root X1, the one TiDB Cloud uses. To use a file
      instead, download <https://letsencrypt.org/certs/isrgrootx1.pem> into a `certs` folder and
@@ -134,12 +144,123 @@ turns it off. See "Which model" below for the measured difference.
    python test_gemini.py
    ```
 
+## Local TiDB and S3 in Docker
+
+`compose.dev.yml` starts two services for development. Both run on Alpine Linux:
+
+| Service | Address | What it is |
+|---|---|---|
+| `tidb` | `127.0.0.1:4000` (MySQL protocol) | TiDB v8.5.8 in one process (`unistore`). PingCAP publishes TiDB only on Rocky Linux, so `docker/tidb/Dockerfile` copies `tidb-server` into Alpine. |
+| `rustfs` | `http://localhost:9000` (S3 API), `http://localhost:9001` (web console) | RustFS, an S3-compatible file store. It creates the bucket `solvefirst` at startup. |
+
+1. Start the services. The first start builds the TiDB image:
+
+   ```powershell
+   docker compose -f compose.dev.yml up -d --build --wait
+   ```
+
+   With moon: `moon run backend:services-up`. `moon run dev` and `moon run backend:api` also
+   start them first.
+
+2. Use the `TIDB_*` and `S3_*` values from `.env.example` in your `.env`.
+
+3. Stop the services with `docker compose -f compose.dev.yml down`. The data stays in Docker
+   volumes.
+
+Warning: `docker compose -f compose.dev.yml down -v` deletes the local database and all uploaded
+PDFs.
+
+The login values (`solvefirst` / `solvefirst`, `solvefirst` / `solvefirst-dev-secret`) are for
+development only. `docker/tidb/init.sql` creates the database and its user on the first start.
+
+## Self-host the backend with Docker Compose
+
+`compose.prod.yml` runs the whole backend on one server. Every image runs on Alpine Linux:
+
+| Service | What it is |
+|---|---|
+| `api` | The FastAPI backend (`docker/backend/Dockerfile`). The only service with a published port. |
+| `pd`, `tikv`, `tidb` | A TiDB v8.5.8 cluster with one node of each (`docker/tidb-cluster/Dockerfile`). |
+| `rustfs` | RustFS, the S3 bucket for the uploaded PDFs. |
+
+TiDB and RustFS are on an internal Docker network. They have no published port and no route to
+the internet.
+
+The server pulls prebuilt images. It does not build anything. The workflow
+`.github/workflows/docker-images.yml` builds the images, tests that they start, and pushes them
+to GitHub Container Registry:
+
+| Image | Tags | Pushed when |
+|---|---|---|
+| `ghcr.io/reynadi531/solvefirst-api` | `latest`, `sha-<commit>` | a push to `main` changes `app/`, `requirements.txt` or a Dockerfile |
+| `ghcr.io/reynadi531/solvefirst-api` | `1.2.3`, `1.2` | a tag `v1.2.3` is pushed |
+| `ghcr.io/reynadi531/solvefirst-{pd,tikv,tidb}` | `v8.5.8`, `v8.5.8-sha-<commit>` | the same events |
+
+Pull requests build and test the images but push nothing. To start the workflow by hand, use
+**Actions -> Docker images -> Run workflow**.
+
+Before the first deployment:
+
+1. Let the workflow run once on `main`, so that the images exist.
+2. GitHub makes a new package private. Make each of the four packages public in
+   **Packages -> package settings -> Change visibility**. If you keep them private, run
+   `docker login ghcr.io` on the server with a token that has the `read:packages` scope.
+
+Then set up the server:
+
+1. Make the settings file. The script asks for the Gemini key, the web app address and the other
+   values. It generates the TiDB and RustFS passwords:
+
+   ```bash
+   scripts/setup-prod-env.sh
+   ```
+
+   Run it again to change a value. It keeps the passwords in the existing file. For CI, use
+   `--non-interactive` and give the values as environment variables.
+
+2. Pull the images and start the stack:
+
+   ```bash
+   docker compose -f compose.prod.yml --env-file .env.production pull
+   docker compose -f compose.prod.yml --env-file .env.production up -d --wait
+   ```
+
+   To update, run the same two commands again. To use a release, set `API_IMAGE_TAG` (for
+   example `1.2.3`) with the setup script. `TIDB_IMAGE_TAG` is the TiDB version. Change it only
+   when you upgrade TiDB.
+
+3. Put a reverse proxy with TLS (for example Caddy or nginx) in front of
+   `127.0.0.1:8000`. Build the web app with `VITE_API_URL` set to the public API address.
+
+Warning: `docker compose -f compose.prod.yml --env-file .env.production down -v` deletes the
+database and all uploaded PDFs. Back up the volumes `pd-data`, `tikv-data` and `rustfs-data`.
+
+Warning: TiDB sets its passwords only on the first start of a new cluster. Do not change
+`TIDB_ROOT_PASSWORD` or `TIDB_APP_PASSWORD` in `.env.production` after that. Change them in TiDB
+with `ALTER USER` first.
+
+Notes:
+
+- PingCAP publishes images only on Rocky Linux. The Dockerfile copies each binary into Alpine.
+  PD and TiDB run on musl with `gcompat`. TiKV needs glibc functions that `gcompat` does not
+  have, so it runs with the glibc libraries from the official image, in `/opt/glibc`.
+- `pymupdf` has no Alpine wheel. The API image installs `pymupdf-lite` at the same version. It
+  is the same core library, without the `pymupdf4llm` and layout extras that the app does not
+  use. This wheel exists only for x86-64, so the API image does not build on ARM.
+- The cluster has one TiKV store, so it keeps one copy of the data and has no high
+  availability.
+- To build the images on the server instead of pulling them, add `-f compose.prod.build.yml`
+  to the `build` and `up` commands.
+- The TiDB version comes from `ARG TIDB_VERSION` in `docker/tidb-cluster/Dockerfile`. When you
+  change it, also change the default of `TIDB_IMAGE_TAG` in `compose.prod.yml` and
+  `scripts/setup-prod-env.sh`.
+
 ## Run locally
 
 From this folder, with the `solvefirst` environment active:
 
 ```powershell
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reload-include .env
 ```
 
 The tables are created automatically the first time the server starts. Then open
@@ -149,28 +270,30 @@ The tables are created automatically the first time the server starts. Then open
 
 You need **two terminals**: one for the backend, one for the web app.
 
-1. Install Node.js LTS once (skip if `node --version` already works):
+1. Install Bun once (skip if `bun --version` already works). Vite also needs Node.js, so keep
+   Node LTS installed:
 
    ```powershell
    winget install OpenJS.NodeJS.LTS
+   powershell -c "irm bun.sh/install.ps1 | iex"
    ```
 
 2. **Terminal 1, the backend**, from the project folder:
 
    ```powershell
    conda activate solvefirst
-   uvicorn app.main:app --reload
+   uvicorn app.main:app --reload --reload-include .env
    ```
 
 3. **Terminal 2, the web app**, from the project folder:
 
    ```powershell
    cd frontend
-   npm install
-   npm run dev
+   bun install
+   bun run dev
    ```
 
-   `npm install` is needed only the first time, and after someone changes `frontend/package.json`.
+   `bun install` is needed only the first time, and after someone changes `frontend/package.json`.
 
 4. Open <http://localhost:5173> in your browser.
 
@@ -196,7 +319,63 @@ You need **two terminals**: one for the backend, one for the web app.
   example `FRONTEND_ORIGINS=http://localhost:5173,http://localhost:3000`.
 - If the backend is not at `http://127.0.0.1:8000`, copy `frontend/.env.example` to
   `frontend/.env.local` and change `VITE_API_URL`.
-- Check the frontend code with `npm run build` (includes the TypeScript check) and `npm run lint`.
+- Check the frontend code with `bun run build` (includes the TypeScript check) and `bun run lint`.
+
+## Sign in with Google (Supabase)
+
+Students can sign in with Google, or continue as a guest. Supabase handles only the accounts.
+Slides, problems and steps stay in TiDB.
+
+How the backend knows the user:
+1. The web app signs in through Supabase (`signInWithOAuth`, PKCE). Google sends the browser
+   back to `/auth/callback`, and the Supabase client stores the session in the browser.
+2. Every API call sends `Authorization: Bearer <access token>` (see `frontend/src/api.ts`).
+   Guests send no header.
+3. The backend checks the token in `app/auth.py` with the project's public keys from
+   `SUPABASE_URL/auth/v1/.well-known/jwks.json`. It makes no Supabase call per request.
+4. An endpoint gets the user with `Depends(optional_user)` (a guest is `None`) or
+   `Depends(require_user)` (a guest gets 401). A bad or expired token always gets 401.
+5. `POST /documents` stores the uploader's Supabase user id in `documents.uploaded_by`.
+   `GET /me` returns the user that the backend reads from the token.
+
+Set it up:
+1. In Supabase: **Authentication → Sign In / Providers → Google**. Turn it on and paste the
+   Google OAuth client id and secret. In Google Cloud, add the callback URL that Supabase shows
+   as an authorized redirect URI.
+2. In Supabase: **Authentication → URL Configuration**. Add `http://localhost:5173/auth/callback`
+   and the deployed web app's `/auth/callback` address to **Redirect URLs**.
+3. Backend `.env`: `SUPABASE_URL=https://<project ref>.supabase.co`. Add `SUPABASE_JWT_SECRET`
+   only if the project still signs tokens with the legacy HS256 secret.
+4. `frontend/.env.local`: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+
+Without these values the app still runs. The Google button is then disabled, and guests work as
+before.
+
+## Task runner (moon)
+
+[moon](https://moonrepo.dev/docs/install) runs tasks for both parts from the repo root. Two
+projects: `backend` (the repo root, FastAPI) and `frontend` (`frontend/`, React). moon installs
+Bun 1.4.3 and Node 24.16.0 for the frontend by itself (Node is the same version as `render.yaml`). It does **not** manage
+Python: backend tasks use `./.venv` when it exists (`moon run backend:install` creates it), and
+otherwise `python` from your PATH (for example the Miniforge `solvefirst` environment).
+
+```
+moon run backend:install    # creates .venv and installs requirements.txt
+moon run dev                # everything: TiDB + RustFS, then the API (8000) and the web app (5173)
+moon run backend:services-up    # local TiDB and RustFS (S3) in Docker, waits until healthy
+moon run backend:services-down  # stops them; the data stays in Docker volumes
+moon run backend:api        # starts the services, then uvicorn on port 8000 (restarts on .py and .env changes)
+moon run backend:test       # pytest
+moon run frontend:dev       # Vite on port 5173 (run `bun install` in frontend/ once)
+moon run frontend:lint
+moon run frontend:build     # tsc + vite build, cached
+moon run :test              # a task name with ":" runs it in every project that has it
+```
+
+`moon run dev` runs `backend:dev`, because `.moon/workspace.yml` sets `backend` as the default
+project. Stop everything with Ctrl+C. The Docker services keep running: stop them with
+`moon run services-down`. To run the API and the web app in two terminals, use
+`moon run backend:api` and `moon run frontend:dev`.
 
 ## Demo samples
 
@@ -219,8 +398,9 @@ python -m app.samples add <document id>
 python -m app.samples remove <document id>
 ```
 
-`<document id>` is the id in the web address (`/documents/<document id>`). Local and deployed
-servers share the same TiDB, so a sample you add locally appears on the live site too.
+`<document id>` is the id in the web address (`/documents/<document id>`). A sample is stored in
+the TiDB that `.env` points to: with the local TiDB it stays local, with the deployed TiDB it
+appears on the live site too.
 
 Samples are **read-only**: `process?force=true` on a sample answers 409, and the web app hides
 **Find problems again** for them, so nobody can spend quota on them or overwrite them during the
@@ -252,9 +432,13 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
    |---|---|---|
    | `GEMINI_API_KEY`, `GEMINI_MODEL` | api | as in your `.env` |
    | `GEMINI_FALLBACK_MODEL`, `GEMINI_FALLBACK_THINKING_LEVEL` | api | as in your `.env` (e.g. `gemini-3.5-flash-lite`, `high`) |
-   | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | as in your `.env` |
+   | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | api | from the TiDB Cloud **Connect** dialog |
+   | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | api | your production bucket and its access key |
+   | `S3_ENDPOINT_URL` | api | empty for AWS S3; the S3 address of any other S3-compatible service |
    | `FRONTEND_ORIGINS` | api | the web app's address, e.g. `https://solvefirst-web.onrender.com` |
    | `VITE_API_URL` | web | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
+   | `SUPABASE_URL` | api | the Supabase project address, e.g. `https://abcd1234.supabase.co` |
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | web | the same address, and the publishable key |
 
    `TIDB_CA_PATH` is not needed: the backend uses `certifi`. `MAX_UPLOAD_MB` is set to 20.
    `GEMINI_THINKING_LEVEL` is optional: add it in the **Environment** tab only when
@@ -266,6 +450,47 @@ Both parts run on Render's free plan, defined in [`render.yaml`](render.yaml):
 
 **On demo day:** the free backend sleeps after 15 minutes without visitors, and the first request
 then takes about a minute. Open the site (or the backend's `/health`) 2–3 minutes before you present.
+
+## Deploy the web app to Cloudflare Pages
+
+Cloudflare Pages can serve the React app instead of the Render static site. The backend stays on
+Render (or any other host).
+
+**Steps:**
+1. In the Cloudflare dashboard: **Workers & Pages → Create → Pages → Connect to Git**, and pick
+   this repository.
+2. Set the build settings:
+
+   | Setting | Value |
+   |---|---|
+   | Framework preset | None |
+   | Root directory | `frontend` |
+   | Build command | `bun install --frozen-lockfile && bun run build` |
+   | Build output directory | `dist` |
+
+3. Under **Environment variables**, add these for Production (and Preview, if you use it):
+
+   | Variable | Value |
+   |---|---|
+   | `BUN_VERSION` | `1.4.3` (the same version as `.moon/toolchains.yml`) |
+   | `VITE_API_URL` | the backend's address, e.g. `https://solvefirst-api.onrender.com` |
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | the Supabase address and publishable key |
+
+   Node comes from `frontend/.node-version`. The build stops with an error if `VITE_API_URL`
+   is missing, because the app would otherwise call `http://127.0.0.1:8000`.
+4. Deploy. Then add the Pages address (e.g. `https://solvefirst.pages.dev`) to the backend's
+   `FRONTEND_ORIGINS`, separated by a comma from the other addresses.
+5. In Supabase, add `https://<your Pages address>/auth/callback` to **Redirect URLs**.
+
+Notes:
+- Pages sends every unknown address (e.g. `/documents/abc`) to `index.html`, so refreshing a
+  page works. Do not add a top-level `404.html`: it turns this off.
+- `frontend/public/_headers` lets browsers cache the hashed files in `/assets/` for a year and
+  adds basic security headers.
+- `VITE_*` values are baked in at build time. After you change one, deploy again.
+- Preview deployments get their own address (`<hash>.<project>.pages.dev`). The backend allows
+  only the exact addresses in `FRONTEND_ORIGINS`, so a preview can't call the API unless you
+  add its address.
 
 ## Test each endpoint in /docs
 
@@ -307,12 +532,13 @@ ORDER BY s.problem_id, s.step_number;
 | Unknown document id | 404 | Document not found. |
 | Problems requested before processing | 409 | Not processed yet. Call POST …/process first. |
 | Re-processing (`force=true`) a demo sample | 409 | Samples are stored results and can't be re-processed. |
-| The PDF is missing both in TiDB and in `uploads/` | 410 | Upload the file again. |
+| The PDF is missing both in the S3 bucket and in `uploads/` | 410 | Upload the file again. |
 | Gemini quota or rate limit (backup model too, if set) | 429 | Gemini quota exceeded, with Google's limit and wait time, e.g. "Limit: 20 requests per day on Free Tier. Try again in 15h6m4s." |
 | Gemini overloaded (Google-side 500/503; backup model too, if set) | 503 | Gemini is overloaded right now … |
 | Gemini took longer than `GEMINI_TIMEOUT_SECONDS` (default 180) | 504 | Gemini took too long to respond. |
 | Gemini rejected the API key, or sent an answer that does not match the schema | 502 | … |
 | TiDB unreachable or login rejected | 503 | Database is unreachable … |
+| S3 bucket unreachable, missing, or login rejected | 503 | File storage is unreachable … |
 
 If Gemini fails, the document stays `uploaded` and you can simply run `/process` again.
 
@@ -360,11 +586,13 @@ if `GEMINI_MODEL` itself is a lite model.
 pytest
 ```
 
-Runs 49 offline tests for the quote check, the PDF helpers, the Gemini schema and options (thinking
-level, backup model), PDF pieces, public ids and the upload size limit. Nothing connects to Gemini
-or TiDB, but some tests import the app, so `GEMINI_API_KEY`, `GEMINI_MODEL` and the `TIDB_*`
-variables (`TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE`) must exist,
-in `.env` or as environment variables. Dummy values are fine; `TIDB_PORT` must be a number.
+Runs the offline tests for the quote check, the PDF helpers, the PDF storage, the Gemini schema
+and options (thinking level, backup model), public ids and the upload size limit. Nothing connects
+to Gemini, TiDB or S3 (the tests use an in-memory bucket), but some tests import the app, so
+`GEMINI_API_KEY`, `GEMINI_MODEL`, the `TIDB_*` variables (`TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`,
+`TIDB_PASSWORD`, `TIDB_DATABASE`) and the `S3_*` variables (`S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`) must exist, in `.env` or as environment variables. Dummy values are fine;
+`TIDB_PORT` must be a number.
 
 ## AI assistance
 
@@ -394,10 +622,14 @@ in `.env` or as environment variables. Dummy values are fine; `TIDB_PORT` must b
 - **Internal ids can jump (1, then 30001).** TiDB gives each of its servers a block of ids to
   hand out, so ids are unique and increasing but not consecutive. That is normal TiDB behavior.
   Web addresses never show these numbers; they use the random `public_id`.
-- **PDFs are stored in TiDB, not only on disk.** Free hosting servers wipe their disk on every
-  restart and sleep. Each PDF is saved in the `document_files` table in pieces of 2 MB (a TiDB
-  row must stay under 6 MB). `uploads/` is only a cache: if a file is missing, `app/pdf_store.py`
-  rebuilds it from TiDB.
+- **PDFs are stored in an S3 bucket, not only on disk.** Free hosting servers wipe their disk on
+  every restart and sleep. Each PDF is one object, `pdfs/<sha256>.pdf`, so identical uploads
+  share one file. `uploads/` is only a cache: if a file is missing, `app/pdf_store.py` downloads
+  it again. Locally the bucket is RustFS from `compose.dev.yml`.
+- **Old PDFs move to the bucket by themselves.** Earlier versions kept each PDF in the TiDB
+  table `document_files`, in pieces of 2 MB. At startup the backend copies every PDF that is not
+  yet in the bucket from that table (or from `uploads/`). It never deletes the old rows: drop
+  `document_files` yourself once every PDF is in the bucket.
 - **Uploads are not publicly listable.** Documents are reachable only through their random
   22-character id, there is no list of uploads (only `/samples`), and no folder is served as
   static files.

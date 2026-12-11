@@ -1,0 +1,52 @@
+# Local services for development: TiDB (database) and RustFS (S3-compatible file storage).
+#   Start:  docker compose -f compose.dev.yml up -d --build
+#   Stop:   docker compose -f compose.dev.yml down        (add -v to delete all data)
+# Then run the backend on the host with the "local development" values from .env.example.
+# Every image runs on Alpine Linux.
+
+name: solvefirst-dev
+
+services:
+  tidb:
+    build: ./docker/tidb
+    image: solvefirst/tidb-dev:v8.5.8-alpine
+    ports:
+      - "127.0.0.1:4000:4000"   # MySQL protocol
+      - "127.0.0.1:10080:10080" # status API
+    volumes:
+      - tidb-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:10080/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7 # the tags without "-glibc" are Alpine
+    ports:
+      - "127.0.0.1:9000:9000" # S3 API
+      - "127.0.0.1:9001:9001" # web console: http://localhost:9001
+    environment:
+      # Development credentials only: they match the S3 values in .env.example.
+      RUSTFS_ACCESS_KEY: solvefirst
+      RUSTFS_SECRET_KEY: solvefirst-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOG_DIRECTORY: "" # log to stdout (docker compose logs rustfs)
+      # Creates the buckets in docker/rustfs/buckets.json at startup, if they do not exist.
+      RUSTFS_BOOTSTRAP_ENDPOINT: http://rustfs:9000
+    volumes:
+      - rustfs-data:/data
+      - ./docker/rustfs/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  tidb-data:
+  rustfs-data:

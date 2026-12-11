@@ -31,8 +31,23 @@ services:
         sync: false
       - key: TIDB_DATABASE
         sync: false
+      # The S3 bucket for the uploaded PDFs. Leave S3_ENDPOINT_URL empty for AWS S3; set it
+      # for another S3-compatible service (e.g. Cloudflare R2 or a hosted RustFS).
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
       # The web app's address, e.g. https://solvefirst-web.onrender.com (allowed by CORS).
       - key: FRONTEND_ORIGINS
+        sync: false
+      # The Supabase project address, e.g. https://abcd1234.supabase.co (checks sign-in tokens).
+      - key: SUPABASE_URL
         sync: false
       # TIDB_CA_PATH is left out on purpose: the backend then uses certifi's certificates.
       # GEMINI_THINKING_LEVEL is optional: add it (e.g. "high") in the Environment tab only if
@@ -48,7 +63,8 @@ services:
   - type: web
     name: solvefirst-web
     runtime: static
-    buildCommand: cd frontend && npm ci && npm run build
+    # Bun comes from npm so the build only needs the Node image Render already provides.
+    buildCommand: cd frontend && npx --yes bun@1.4.3 install --frozen-lockfile && npx --yes bun@1.4.3 run build
     staticPublishPath: frontend/dist
     routes:
       # Send every address (e.g. /documents/abc) to the app, so refreshing a page works.
@@ -60,4 +76,9 @@ services:
         value: 24.16.0
       # The backend's address, e.g. https://solvefirst-api.onrender.com (used at build time).
       - key: VITE_API_URL
+        sync: false
+      # Supabase sign-in, used at build time. The publishable key is safe in the browser.
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false
