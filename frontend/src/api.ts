@@ -92,9 +92,17 @@ export function getProblems(documentId: string): Promise<ProblemsResult> {
   return request<ProblemsResult>(`/documents/${encodeURIComponent(documentId)}/problems`);
 }
 
-/** The demo samples: stored results that open without an AI call. */
+/** The demo samples. A ready sample opens without an AI call. */
 export function getSamples(): Promise<SampleDeck[]> {
   return request<SampleDeck[]>("/samples");
+}
+
+/**
+ * Open a sample deck by its file name. If the backend has no result for it yet, it finds the
+ * problems now (1–3 minutes, once). Later calls answer at once.
+ */
+export function openSample(fileName: string): Promise<ProblemsResult> {
+  return request<ProblemsResult>(`/samples/${encodeURIComponent(fileName)}/open`, { method: "POST" });
 }
 
 /** The decks the signed-in user uploaded, newest first. A guest gets a 401 error. */

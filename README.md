@@ -76,7 +76,8 @@ from the environment (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`). The code does no
 | `GET` | `/me` | signed-in user | Returns the user from the Supabase access token. |
 | `GET` | `/me/documents` | signed-in user | Lists the user's study guides, newest first. |
 | `DELETE` | `/me/documents/{id}` | signed-in user | Removes a deck from the user's study guides (see [Privacy](#privacy-and-data-storage)). |
-| `GET` | `/samples` | anyone | Lists the demo samples. |
+| `GET` | `/samples` | anyone | Lists the demo samples, and whether each one is ready. |
+| `POST` | `/samples/{file}/open` | anyone | Opens a sample deck. Stores and processes it first if it is not ready. |
 | `POST` | `/documents` | anyone (guest or signed in) | Uploads a PDF. |
 | `POST` | `/documents/{id}/process` | anyone with the id | Finds the problems. Options: `force=true` (process again), `model=default\|lite`, `ai_examples=true`. |
 | `GET` | `/documents/{id}/problems` | anyone with the id | Returns the stored problems and steps. |
@@ -155,11 +156,14 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `app/pdf_text.py` | Checks the PDF, extracts the text, renders a page as PNG |
 | `app/pdf_store.py` | Saves and loads the PDFs in the S3 bucket |
 | `app/models.py`, `app/schemas.py` | The database tables and the JSON shapes |
-| `app/samples.py` | The command that marks demo samples |
+| `app/samples.py` | Stores and processes the sample decks, and the command that marks demo samples |
+| `app/processing.py` | Saves Gemini's answer as problems and steps, and tracks a running processing |
 | `frontend/src/routes/` | The pages: landing, sign-in, dashboard, study guides, sample decks, problem list, worked solution |
 | `frontend/src/components/` | The upload dialog, the slide panel, the math, the shared layouts |
 | `frontend/src/api.ts` | Every call from the web app to the backend |
 | `frontend/src/processingJobs.ts` | The processing timer shared across tabs |
+| `frontend/src/sampleJobs.ts` | The sample decks that are being prepared in this tab |
+| `frontend/public/sample-decks/` | The sample deck PDFs |
 | `tests/` | The backend tests (pytest) |
 | `compose.dev.yml` | Local TiDB and RustFS for development |
 | `compose.prod.yml`, `compose.prod.build.yml` | The production stack, and an optional local image build |
@@ -299,8 +303,39 @@ bucket with it, because the free Render server does not keep its disk.
 
 ## Demo samples
 
-Samples are decks that were processed earlier. They open without an AI call, and nobody can
-process them again (the API answers 409). Run these commands from the project folder:
+Samples are decks whose results are stored. They appear under **Sample decks** in the web app,
+open instantly without calling Gemini, and nobody can process them again (the API answers
+409). That keeps the demo working even when Gemini is out of quota or overloaded.
+
+The sample PDFs are in `frontend/public/sample-decks/`. The web app serves them, so a visitor
+can download the slides. At every start, the backend stores each PDF in that folder like an
+upload (S3 bucket and TiDB), finds its problems with Gemini once, and marks it as a sample. This
+runs in the background, so the API answers requests meanwhile. The file's SHA-256 fingerprint
+finds a stored deck again, so later starts call Gemini only for new files. If Gemini fails, the
+next start tries that deck again.
+
+A visitor does not have to wait for that. A click on a sample that is not ready calls
+`POST /samples/{file}/open`, which stores and processes that deck at once. The card shows
+**Preparing the guide** with a timer, then the guide opens. If Gemini fails, the card shows the
+error and **Try again**. Every later click opens the stored result without an AI call.
+
+To add a sample, put its PDF in the folder. Then add a card for it to `SAMPLE_CARDS` in
+`frontend/src/useSampleDecks.ts`. To replace a sample, replace its PDF: the new file has a new
+fingerprint, so it is processed again.
+
+Settings (optional):
+
+- `SAMPLE_DECKS_DIR`: the folder with the sample PDFs. The default is `frontend/public/sample-decks`.
+  The API Docker image contains the same folder at the same path.
+- `SEED_SAMPLE_DECKS=false`: do not store or process the sample decks at startup.
+
+To store and process the samples now and wait for the result, run from the project folder:
+
+```powershell
+python -m app.samples seed
+```
+
+Show all decks, or mark another processed deck as a sample by hand:
 
 ```powershell
 python -m app.samples list

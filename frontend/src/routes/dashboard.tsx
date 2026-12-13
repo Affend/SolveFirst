@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "cn";
-import { SampleDeckLink } from "../components/SampleDeckLink";
+import { SampleAction, SampleDeckLink, SampleError } from "../components/SampleDeckLink";
 import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
@@ -28,7 +28,7 @@ import {
 import { plural } from "../format";
 import type { MyDocument, SampleDeck } from "../types";
 import { documentTitle, useMyDocuments } from "../useMyDocuments";
-import { findSampleDeck, SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
+import { SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
 
 const GUIDE_FEATURES: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: ScanText, title: "Problems first", detail: "Examples and exercises from your deck" },
@@ -248,19 +248,27 @@ function SampleDecks({ samples }: { samples: SampleDeck[] }) {
           const { icon: Icon, title, description } = card;
           return (
             <li key={title}>
-              <SampleDeckLink deck={findSampleDeck(card, samples)} className={sampleCard}>
-                <span className="flex items-center justify-between">
-                  <span className={cn(iconTile, "min-[900px]:size-10 min-[900px]:rounded-lg")}>
-                    <Icon size={17} aria-hidden="true" />
-                  </span>
-                  <span className={monoLabelMuted}>SAMPLE</span>
-                </span>
-                <span className={sampleTitle}>{title}</span>
-                <span className="line-clamp-2 text-[13px] text-db-muted min-[900px]:text-[14px]">{description}</span>
-                <span className={cardAction}>
-                  <span>Open sample</span>
-                  <ArrowRight size={14} aria-hidden="true" className={sampleArrow} />
-                </span>
+              <SampleDeckLink card={card} samples={samples} className={sampleCard}>
+                {(state) => (
+                  <>
+                    <span className="flex items-center justify-between">
+                      <span className={cn(iconTile, "min-[900px]:size-10 min-[900px]:rounded-lg")}>
+                        <Icon size={17} aria-hidden="true" />
+                      </span>
+                      <span className={monoLabelMuted}>SAMPLE</span>
+                    </span>
+                    <span className={sampleTitle}>{title}</span>
+                    <span className="line-clamp-2 text-[13px] text-db-muted min-[900px]:text-[14px]">{description}</span>
+                    <SampleError state={state} />
+                    <span className={cardAction}>
+                      <SampleAction
+                        state={state}
+                        label="Open sample"
+                        icon={<ArrowRight size={14} aria-hidden="true" className={sampleArrow} />}
+                      />
+                    </span>
+                  </>
+                )}
               </SampleDeckLink>
             </li>
           );

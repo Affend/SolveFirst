@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Info, Link2, ListOrdered, ScanText, type LucideIcon } from "lucide-react";
-import { SampleDeckLink } from "../components/SampleDeckLink";
+import { ArrowRight, Download, Info, Link2, ListOrdered, ScanText, type LucideIcon } from "lucide-react";
+import { SampleAction, SampleDeckLink, SampleError } from "../components/SampleDeckLink";
 import { cn } from "cn";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
 import {
@@ -11,9 +11,10 @@ import {
   sampleCard,
   sampleTitle,
   sectionTitle,
+  textLink,
 } from "../components/workspace-ui";
 import { plural } from "../format";
-import { findSampleDeck, SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
+import { SAMPLE_CARDS, samplePdfUrl, useSampleDecks } from "../useSampleDecks";
 
 // The three parts of a sample guide, in the order a student uses them.
 const GUIDE_STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
@@ -44,25 +45,39 @@ function SampleDecksPage() {
           {SAMPLE_CARDS.map((card) => {
             const { icon: Icon, subject, title, description } = card;
             return (
-              <li key={title}>
+              <li key={title} className="flex flex-col gap-2.5">
                 <SampleDeckLink
-                  deck={findSampleDeck(card, samples)}
+                  card={card}
+                  samples={samples}
                   // Side by side, the cards keep one height so their buttons line up.
-                  className={cn(sampleCard, "gap-2.5 p-[17px] min-[720px]:min-h-[218px] min-[900px]:min-h-[260px] min-[900px]:gap-3.5 min-[900px]:p-6")}
+                  className={cn(sampleCard, "h-auto flex-1 gap-2.5 p-[17px] min-[720px]:min-h-[218px] min-[900px]:min-h-[260px] min-[900px]:gap-3.5 min-[900px]:p-6")}
                 >
-                  <span className="flex items-center justify-between">
-                    <span className={cn(iconTile, "size-10 min-[900px]:size-12 min-[900px]:rounded-[10px]")}>
-                      <Icon size={18} aria-hidden="true" />
-                    </span>
-                    <span className={monoLabel}>{subject}</span>
-                  </span>
-                  <span className={cn(sampleTitle, "text-[16px] leading-[1.35] min-[900px]:text-[19px]")}>{title}</span>
-                  <span className="text-[13px] leading-normal text-db-muted min-[900px]:text-[15px]">{description}</span>
-                  <span className="mt-auto inline-flex items-center gap-[7px] self-start rounded-[7px] bg-db-tile px-2.5 py-2 text-[12px] leading-[1.2] font-semibold text-db-accent group-hover/sample:bg-[#35285a] min-[900px]:px-3 min-[900px]:py-2.5 min-[900px]:text-[13px]">
-                    <span>Open sample guide</span>
-                    <ArrowRight size={14} aria-hidden="true" className={sampleArrow} />
-                  </span>
+                  {(state) => (
+                    <>
+                      <span className="flex items-center justify-between">
+                        <span className={cn(iconTile, "size-10 min-[900px]:size-12 min-[900px]:rounded-[10px]")}>
+                          <Icon size={18} aria-hidden="true" />
+                        </span>
+                        <span className={monoLabel}>{subject}</span>
+                      </span>
+                      <span className={cn(sampleTitle, "text-[16px] leading-[1.35] min-[900px]:text-[19px]")}>{title}</span>
+                      <span className="text-[13px] leading-normal text-db-muted min-[900px]:text-[15px]">{description}</span>
+                      <SampleError state={state} className="min-[900px]:text-[13px]" />
+                      <span className="mt-auto inline-flex items-center gap-[7px] self-start rounded-[7px] bg-db-tile px-2.5 py-2 text-[12px] leading-[1.2] font-semibold text-db-accent group-hover/sample:bg-[#35285a] min-[900px]:px-3 min-[900px]:py-2.5 min-[900px]:text-[13px]">
+                        <SampleAction
+                          state={state}
+                          label="Open sample guide"
+                          icon={<ArrowRight size={14} aria-hidden="true" className={sampleArrow} />}
+                        />
+                      </span>
+                    </>
+                  )}
                 </SampleDeckLink>
+                {/* Outside the card: a link can't hold another link. */}
+                <a className={cn(textLink, "self-start px-1 text-db-muted")} href={samplePdfUrl(card)} download>
+                  <Download size={14} aria-hidden="true" className="text-db-accent" />
+                  Download the slides (PDF)
+                </a>
               </li>
             );
           })}

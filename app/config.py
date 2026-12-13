@@ -93,6 +93,9 @@ class Settings:
     # Sign-in with Supabase. None = sign-in is off: guests still work, tokens get 503.
     supabase_url: str | None  # e.g. https://abcd1234.supabase.co
     supabase_jwt_secret: str | None  # only for projects that still sign tokens with HS256
+    # The sample decks: every PDF in this folder is stored, processed once and shown as a sample.
+    sample_decks_dir: Path
+    seed_sample_decks: bool  # False = do not store or process the sample decks at startup
 
 
 settings = Settings(
@@ -129,4 +132,7 @@ settings = Settings(
     ),
     supabase_url=os.getenv("SUPABASE_URL", "").strip().rstrip("/") or None,
     supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip() or None,
+    # The web app serves the same files, so a visitor can download the slides of a sample.
+    sample_decks_dir=_project_path(os.getenv("SAMPLE_DECKS_DIR", "").strip() or "frontend/public/sample-decks"),
+    seed_sample_decks=_flag("SEED_SAMPLE_DECKS", default=True),
 )

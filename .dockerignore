@@ -13,6 +13,10 @@ uploads/
 .claude/
 **/__pycache__/
 **/*.pyc
-frontend/
+# The web app is not part of the API image, except the sample decks that the API stores at startup.
+frontend/*
+!frontend/public/
+frontend/public/*
+!frontend/public/sample-decks/
 tests/
 graphify-out/

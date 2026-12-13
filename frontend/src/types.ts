@@ -63,11 +63,13 @@ export interface MyDocument {
   processing_started_at: string | null; // ISO time (UTC) while the deck is being processed
 }
 
-// One card in the "Try a sample" section of the upload page.
+// A sample deck from GET /samples. One that isn't ready opens with openSample() in api.ts.
 export interface SampleDeck {
-  document_id: string;
+  document_id: string | null; // null until the backend has stored the deck
   filename: string;
-  page_count: number;
+  page_count: number | null;
   problem_count: number;
   model_name: string | null;
+  ready: boolean; // the result is stored, so the guide opens at once
+  processing_started_at: string | null; // ISO time (UTC) while Gemini works on the deck
 }

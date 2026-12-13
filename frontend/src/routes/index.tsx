@@ -18,10 +18,11 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { getSamples } from "../api";
+import { SampleAction, SampleDeckLink, SampleError } from "../components/SampleDeckLink";
 import { UploadPdfButton } from "../components/UploadDialog";
 import { displayName, useAuth } from "../useAuth";
 import type { SampleDeck } from "../types";
+import { SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
 
 // Shared class lists. Each pair of buttons and each row of cards uses one list.
 const BUTTON =
@@ -63,27 +64,8 @@ const WORKFLOW_STEPS: {
   },
 ];
 
-// The sample cards show fixed text. Each card opens the stored deck whose file name contains `match`.
-const SAMPLE_CARDS: {
-  match: RegExp;
-  subject: string;
-  icon: LucideIcon;
-  title: string;
-}[] = [
-  {
-    match: /arithmetic/i,
-    subject: "CODING",
-    icon: Binary,
-    title: "Arithmetic coding",
-  },
-  {
-    match: /analog|adc/i,
-    subject: "ADC",
-    icon: Cpu,
-    title: "Analog-to-digital conversion",
-  },
-  { match: /dft/i, subject: "SIGNALS", icon: Activity, title: "N-point DFT" },
-];
+// The landing page draws the shared sample cards with its own icons.
+const SAMPLE_ICONS: Record<string, LucideIcon> = { CODING: Binary, ADC: Cpu, SIGNALS: Activity };
 
 const PREVIEW_SECTIONS = [
   ["Given", "Identify the first-order system."],
@@ -98,14 +80,7 @@ const PREVIEW_SECTIONS = [
 export const Route = createFileRoute("/")({ component: LandingPage });
 
 function LandingPage() {
-  const [samples, setSamples] = useState<SampleDeck[]>([]);
-
-  // If the server can't be reached, the cards still show and point to the upload page.
-  useEffect(() => {
-    getSamples()
-      .then(setSamples)
-      .catch(() => setSamples([]));
-  }, []);
+  const samples = useSampleDecks();
 
   return (
     <div
@@ -413,38 +388,32 @@ function SampleDecks({ samples }: { samples: SampleDeck[] }) {
         </p>
       </div>
       <ul className="grid gap-[22px] min-[760px]:grid-cols-3">
-        {SAMPLE_CARDS.map(({ match, subject, icon: Icon, title }) => {
-          const deck = samples.find((sample) => match.test(sample.filename));
-          const content = (
-            <>
-              <span className="flex items-center gap-[9px] px-[18px] pt-[18px] pb-3 text-lp-accent">
-                <Icon size={17} aria-hidden="true" />
-                <span className="lp-mono-label text-lp-accent">{subject}</span>
-              </span>
-              <span className="flex-1 px-[18px] pt-[3px] pb-[18px] text-[20px] font-[650] tracking-[-0.018em]">
-                {title}
-              </span>
-              <span className="flex items-center justify-between border-t border-[#2c263d] bg-[#171424] px-[18px] py-3 text-[14px] font-[650] text-lp-accent">
-                <span>View sample</span>
-                <ArrowUpRight size={16} aria-hidden="true" />
-              </span>
-            </>
-          );
+        {SAMPLE_CARDS.map((card) => {
+          const { subject, title } = card;
+          const Icon = SAMPLE_ICONS[subject] ?? card.icon;
           return (
             <li key={title}>
-              {deck ? (
-                <Link
-                  className={SAMPLE_CARD}
-                  to="/documents/$documentId"
-                  params={{ documentId: deck.document_id }}
-                >
-                  {content}
-                </Link>
-              ) : (
-                <Link className={SAMPLE_CARD} to="/dashboard">
-                  {content}
-                </Link>
-              )}
+              <SampleDeckLink card={card} samples={samples} className={SAMPLE_CARD}>
+                {(state) => (
+                  <>
+                    <span className="flex items-center gap-[9px] px-[18px] pt-[18px] pb-3 text-lp-accent">
+                      <Icon size={17} aria-hidden="true" />
+                      <span className="lp-mono-label text-lp-accent">{subject}</span>
+                    </span>
+                    <span className="flex flex-1 flex-col gap-2 px-[18px] pt-[3px] pb-[18px]">
+                      <span className="text-[20px] font-[650] tracking-[-0.018em]">{title}</span>
+                      <SampleError state={state} className="text-[13px]" />
+                    </span>
+                    <span className="flex items-center justify-between gap-3 border-t border-[#2c263d] bg-[#171424] px-[18px] py-3 text-[14px] font-[650] text-lp-accent">
+                      <SampleAction
+                        state={state}
+                        label="View sample"
+                        icon={<ArrowUpRight size={16} aria-hidden="true" />}
+                      />
+                    </span>
+                  </>
+                )}
+              </SampleDeckLink>
             </li>
           );
         })}

@@ -2,7 +2,8 @@
 
 Flow:  POST /documents  ->  POST /documents/{id}/process  ->  GET /documents/{id}/problems
 The web app also loads slide images from GET /documents/{id}/pages/{n}/image,
-and the demo samples from GET /samples. A signed-in user lists their decks with
+and the demo samples from GET /samples (POST /samples/{file}/open prepares one that is not
+ready yet). A signed-in user lists their decks with
 GET /me/documents and removes one with DELETE /me/documents/{id}.
 
 {id} is a document's random public id (e.g. "x7Qk2bE9..."), never the internal number,
@@ -14,8 +15,8 @@ Gemini call are all blocking, and FastAPI runs plain `def` endpoints in a thread
 
 import hashlib
 import logging
+import threading
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -23,7 +24,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, inspect, select, update
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, selectinload
 
@@ -35,7 +36,6 @@ from app.models import (
     Document,
     Page,
     Problem,
-    Step,
     UserDocument,
     link_first_uploaders,
     upgrade_old_tables,
@@ -49,10 +49,23 @@ from app.pdf_text import (
     extract_page_texts,
     render_page_png,
 )
-from app.quote_check import check_quote
+from app.processing import (
+    MAX_PROCESSING_TIME,  # noqa: F401 (the tests read it from here)
+    build_problem_rows,
+    end_processing,
+    log_result,
+    processing_since,
+    save_result,
+)
+from app.samples import (
+    file_sha256,
+    find_sample_file,
+    process_sample,
+    sample_files,
+    seed_sample_decks,
+    store_sample,
+)
 from app.schemas import (
-    ExtractionResult,
-    ExtractionWithAiExamples,
     MeOut,
     MyDocumentOut,
     ProblemOut,
@@ -64,25 +77,13 @@ from app.schemas import (
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("solvefirst")
 
-NO_PROBLEMS_MESSAGE = (
-    "No example problems were found in these slides. "
-    "SolveFirst only shows problems that already appear in the deck."
-)
-# The longest a processing can take: the main model and the fallback model can each wait
-# GEMINI_TIMEOUT_SECONDS, plus time to read the PDF and save the result. A start older than this
-# is from a server that stopped while it was processing, so the deck is not processing any more.
-MAX_PROCESSING_TIME = timedelta(seconds=2 * settings.gemini_timeout_seconds + 120)
-
-NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE = (
-    "No example problems or practice examples were found in these slides. "
-    "SolveFirst only writes practice examples for slides that teach a concept or a method."
-)
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Runs once when the server starts: make the uploads folder and the database tables."""
+    """Runs once when the server starts: make the uploads folder and the database tables, then
+    store and process the sample decks in the background."""
     settings.upload_dir.mkdir(exist_ok=True)
+    tables_ready = False
     try:
         had_user_documents = inspect(engine).has_table(UserDocument.__tablename__)
         Base.metadata.create_all(engine)  # only creates tables that do not exist yet
@@ -90,6 +91,7 @@ async def lifespan(app: FastAPI):
         if not had_user_documents:
             link_first_uploaders(engine)  # decks uploaded before accounts had their own list
         logger.info("Database tables are ready.")
+        tables_ready = True
         copy_old_pdfs_to_bucket(engine)  # PDFs that so far exist only in TiDB or in uploads/
     except OperationalError:
         # Start anyway so /docs still opens; endpoints will answer 503 until TiDB is back.
@@ -99,6 +101,11 @@ async def lifespan(app: FastAPI):
             "Could not reach the S3 bucket at startup (%s). Old PDFs were not copied into it.",
             type(error).__name__,
         )
+    if tables_ready and settings.seed_sample_decks:
+        # A deck that is new or not processed yet waits for Gemini for a minute or more, so the
+        # server starts at once and answers requests meanwhile. A daemon thread does not keep a
+        # stopping server alive: a processing cut short is tried again at the next start.
+        threading.Thread(target=seed_sample_decks, args=(engine,), name="seed-samples", daemon=True).start()
     yield
 
 
@@ -204,28 +211,6 @@ def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> b
     return True
 
 
-def processing_since(document: Document) -> datetime | None:
-    """When the processing that runs now started (UTC, with time zone), or None when none runs."""
-    started = document.processing_started_at
-    if started is None or utc_now() - started > MAX_PROCESSING_TIME:
-        return None
-    return started.replace(tzinfo=timezone.utc)
-
-
-def end_processing(db: Session, document_id: str, started_at: datetime) -> None:
-    """Clear the processing start of a failed processing, unless a newer one has started since."""
-    try:
-        db.execute(
-            update(Document)
-            .where(Document.public_id == document_id, Document.processing_started_at == started_at)
-            .values(processing_started_at=None)
-        )
-        db.commit()
-    except OperationalError:
-        # The deck then shows as processing until MAX_PROCESSING_TIME has passed.
-        logger.error("Could not clear the processing start of a document.")
-
-
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
     pages_with_text = sum(1 for page in document.pages if page.text.strip())
     warning = None
@@ -255,58 +240,6 @@ def problems_response(document: Document, cached: bool) -> ProblemsResponse:
         problems=[ProblemOut.model_validate(problem) for problem in document.problems],
         processing_started_at=processing_since(document),
     )
-
-
-def build_problem_rows(extraction: ExtractionResult, page_texts: list[str]) -> list[Problem]:
-    """Turn Gemini's answer into database rows, running the quote check on every step.
-
-    The examples from the slides come first, then the AI practice examples, if any."""
-    extracted_problems = [(problem, False) for problem in extraction.problems]
-    if isinstance(extraction, ExtractionWithAiExamples):
-        extracted_problems += [(problem, True) for problem in extraction.ai_examples]
-    problems = []
-    for position, (extracted, ai_generated) in enumerate(extracted_problems, start=1):
-        page_is_valid = 1 <= extracted.page_number <= len(page_texts)
-        problem = Problem(
-            position=position,
-            title=extracted.title[:255],
-            page_number=extracted.page_number if page_is_valid else None,
-            given=extracted.given,
-            asked=extracted.asked,
-            concept=extracted.concept,
-            final_answer=extracted.final_answer or None,
-            ai_generated=ai_generated,
-        )
-        for step_number, step in enumerate(extracted.steps, start=1):
-            problem.steps.append(
-                Step(
-                    step_number=step_number,
-                    text=step.text,
-                    formula=step.formula or None,
-                    work="\n".join(step.work) or None,  # one LaTeX line per text line
-                    result=step.result or None,
-                    reason=step.reason,
-                    page_number=step.page_number,
-                    source_quote=step.source_quote,
-                    # Two separate facts: Gemini's own label, and whether our check found the quote.
-                    # No step of an AI practice example is in the slides, whatever Gemini says.
-                    ai_derived=step.ai_derived or ai_generated,
-                    quote_verified=check_quote(step.source_quote, step.page_number, page_texts),
-                )
-            )
-        problems.append(problem)
-    return problems
-
-
-def processed_message(problems: list[Problem], ai_examples: bool) -> str:
-    """The short summary saved with a result, e.g. "Found 3 example problem(s)."."""
-    if not problems:
-        return NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE if ai_examples else NO_PROBLEMS_MESSAGE
-    generated = sum(problem.ai_generated for problem in problems)
-    message = f"Found {len(problems) - generated} example problem(s)."
-    if ai_examples:
-        message += f" Added {generated} AI practice example(s)."
-    return message
 
 
 # ---------- Endpoints ----------
@@ -400,29 +333,76 @@ def delete_my_document(document_id: str, user: CurrentUser = Depends(require_use
     return Response(status_code=204)
 
 
+def sample_out(filename: str, document: Document | None) -> SampleOut:
+    if document is None:
+        return SampleOut(
+            document_id=None, filename=filename, page_count=None, problem_count=0, model_name=None, ready=False
+        )
+    return SampleOut(
+        document_id=document.public_id,
+        filename=document.filename,
+        page_count=document.page_count,
+        problem_count=len(document.problems),
+        model_name=document.model_name,
+        ready=document.status == "processed",
+        processing_started_at=processing_since(document),
+    )
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
-    """The demo samples: decks processed earlier whose stored results open without an AI call.
+    """The demo samples: every PDF in SAMPLE_DECKS_DIR, and other decks marked as samples.
+
+    A sample with ready=true opens without an AI call. One that is not ready yet opens with
+    POST /samples/{file}/open, which stores and processes it once.
 
     Besides GET /me/documents (a user's own uploads), this is the only list of documents the
     API offers. Other uploads are reachable only by someone who has their (random) link.
     """
-    samples = db.scalars(
-        select(Document)
-        .where(Document.is_sample, Document.status == "processed")
-        .options(selectinload(Document.problems))
-        .order_by(Document.filename)
+    documents = db.scalars(
+        select(Document).where(Document.is_sample).options(selectinload(Document.problems))
     ).all()
-    return [
-        SampleOut(
-            document_id=document.public_id,
-            filename=document.filename,
-            page_count=document.page_count,
-            problem_count=len(document.problems),
-            model_name=document.model_name,
-        )
-        for document in samples
+    by_fingerprint = {document.file_sha256: document for document in documents}
+    samples = []
+    listed = set()
+    for path in sample_files():
+        document = by_fingerprint.get(file_sha256(path))
+        samples.append(sample_out(path.name, document))
+        if document is not None:
+            listed.add(document.id)
+    # Samples marked by hand with "python -m app.samples add": only their stored results.
+    samples += [
+        sample_out(document.filename, document)
+        for document in documents
+        if document.id not in listed and document.status == "processed"
     ]
+    return sorted(samples, key=lambda sample: sample.filename)
+
+
+@app.post("/samples/{file_name}/open", response_model=ProblemsResponse, tags=["samples"])
+def open_sample(file_name: str, db: Session = Depends(get_db)):
+    """Open a sample deck from SAMPLE_DECKS_DIR by its file name, e.g. "N-point DFT Sample Deck.pdf".
+
+    A deck that is not stored yet is stored, and a deck without a result is processed with
+    Gemini now: this takes 1–3 minutes, once. When another request processes it already, this
+    one waits for that result. Every later call answers from TiDB at once."""
+    path = find_sample_file(file_name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="There is no sample deck with this name.")
+    pdf_bytes = path.read_bytes()
+    try:
+        document = store_sample(db, path, pdf_bytes)
+    except (NotAPdfError, UnreadablePdfError):
+        logger.error("The sample %s is not a readable PDF.", path.name)
+        raise HTTPException(status_code=500, detail="This sample deck can't be opened. Try another sample.")
+    document_id = document.public_id
+    cached = document.status == "processed"
+    if not cached:
+        process_sample(db, document_id, pdf_bytes)  # raises GeminiError when Gemini fails
+    document = get_document_or_404(db, document_id)
+    if document.status != "processed":  # the deck was deleted while another request processed it
+        raise HTTPException(status_code=409, detail="This sample isn't ready. Try again.")
+    return problems_response(document, cached=cached)
 
 
 @app.post("/documents", response_model=UploadResponse, tags=["documents"])
@@ -576,23 +556,9 @@ def process_document(
     if document.processing_started_at == started_at:
         document.processing_started_at = None  # this processing ends here
     if document.status != "processed" or force or (ai_examples and not document.ai_examples):
-        document.problems = problems  # old problems (and their steps) are deleted
-        document.status = "processed"
-        document.ai_examples = ai_examples
-        document.message = processed_message(problems, ai_examples)
-        document.model_name = model_used  # shown as "Found with …" on the problem list
-        document.processed_at = utc_now()
+        save_result(document, problems, ai_examples, model_used)
         db.commit()  # all problems and steps are saved together, or not at all
-        step_count = sum(len(p.steps) for p in problems)
-        verified = sum(s.quote_verified for p in problems for s in p.steps)
-        ai_derived = sum(s.ai_derived for p in problems for s in p.steps)
-        ai_generated = sum(p.ai_generated for p in problems)
-        logger.info(
-            "Document %s processed for %s with %s: %s problems (%s AI practice examples), %s steps, "
-            "%s quotes verified, %s AI-derived.",
-            document.id, user.id if user else "a guest", model_used, len(problems), ai_generated, step_count,
-            verified, ai_derived,
-        )
+        log_result(document, problems, model_used, user.id if user else "a guest")
         return problems_response(document, cached=False)
 
     db.commit()  # someone else saved first: release the lock and return their result
