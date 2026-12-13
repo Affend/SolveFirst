@@ -175,6 +175,8 @@ services:
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?run scripts/setup-prod-env.sh first}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-30}
+      # Store and process the sample decks in the image at startup (Gemini runs once per deck).
+      SEED_SAMPLE_DECKS: ${SEED_SAMPLE_DECKS:-true}
       # The reverse proxies whose X-Forwarded-* headers uvicorn trusts.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:

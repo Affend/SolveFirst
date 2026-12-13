@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CircleAlert, FileText, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, Download, FileText, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { processDocument, toApiError } from "../../../api";
 import { ElapsedTime } from "../../../components/ElapsedTime";
@@ -12,6 +12,7 @@ import { PROCESSING_POLL_MS, serverStartedAt } from "../../../processingJobs";
 import type { Problem, ProblemsResult } from "../../../types";
 import { documentTitle } from "../../../useMyDocuments";
 import { useProblems } from "../../../useProblems";
+import { findSampleCard, samplePdfUrl } from "../../../useSampleDecks";
 
 // "Find problems again": idle, running (with a timer), or failed with a message.
 type RerunState =
@@ -92,6 +93,7 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
   // is the same in every tab, so it wins over the time of this tab's own click.
   const serverStart = serverStartedAt(data.processing_started_at);
   const runningSince = serverStart ?? (rerun.status === "running" ? rerun.startedAt : null);
+  const sampleCard = data.is_sample ? findSampleCard(data.filename) : undefined;
 
   // While a run goes on, load again every few seconds: to see when a run of another tab ends, and
   // to get the saved start time of this tab's own run. The current problems stay on screen.
@@ -136,7 +138,17 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
             {data.model_name && <span>Found with {data.model_name}</span>}
           </p>
         </div>
-        {/* Samples are fixed demo results, so they can't be run again. */}
+        {/* Samples are fixed demo results, so they can't be run again. Their slides can be downloaded. */}
+        {sampleCard && (
+          <a
+            className={cn(secondaryButton, "self-start min-[720px]:self-auto")}
+            href={samplePdfUrl(sampleCard)}
+            download
+          >
+            <Download size={14} aria-hidden="true" />
+            Download the slides
+          </a>
+        )}
         {!data.is_sample && (
           <button
             type="button"

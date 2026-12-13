@@ -33,6 +33,8 @@ RUN apk add --no-cache libstdc++ tzdata \
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 COPY app ./app
+# The API stores and processes these at startup (see app/samples.py). Same path as in the repository.
+COPY frontend/public/sample-decks ./frontend/public/sample-decks
 USER app
 
 # uploads/ is only a cache of the PDFs in the S3 bucket. A volume keeps it between restarts.

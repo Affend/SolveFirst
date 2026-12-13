@@ -5,6 +5,7 @@ import type { SampleDeck } from "./types";
 
 export interface SampleCard {
   match: RegExp; // the card opens the stored sample whose file name matches
+  file: string; // the slides in public/sample-decks/, which the backend also stores at startup
   subject: string;
   icon: LucideIcon;
   title: string;
@@ -15,6 +16,7 @@ export interface SampleCard {
 export const SAMPLE_CARDS: SampleCard[] = [
   {
     match: /arithmetic/i,
+    file: "Arithmetic Coding Sample Deck.pdf",
     subject: "CODING",
     icon: Binary,
     title: "Arithmetic coding",
@@ -22,6 +24,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
   },
   {
     match: /analog|adc/i,
+    file: "Analog-to-Digital Conversion (ADC) Sample Deck.pdf",
     subject: "ADC",
     icon: Waves,
     title: "Analog-to-digital conversion",
@@ -29,6 +32,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
   },
   {
     match: /dft/i,
+    file: "N-point DFT Sample Deck.pdf",
     subject: "SIGNALS",
     icon: ChartNoAxesCombined,
     title: "N-point DFT",
@@ -50,4 +54,14 @@ export function useSampleDecks(): SampleDeck[] {
 /** The stored deck a card opens, or undefined when the backend has no such sample. */
 export function findSampleDeck(card: SampleCard, samples: SampleDeck[]): SampleDeck | undefined {
   return samples.find((sample) => card.match.test(sample.filename));
+}
+
+/** The web address of a card's slides, served by the web app itself. */
+export function samplePdfUrl(card: SampleCard): string {
+  return `${import.meta.env.BASE_URL}sample-decks/${encodeURIComponent(card.file)}`;
+}
+
+/** The card of a stored sample, found by the sample's file name. */
+export function findSampleCard(filename: string): SampleCard | undefined {
+  return SAMPLE_CARDS.find((card) => card.match.test(filename));
 }

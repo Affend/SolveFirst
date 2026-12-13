@@ -379,12 +379,34 @@ project. Stop everything with Ctrl+C. The Docker services keep running: stop the
 
 ## Demo samples
 
-Samples are decks processed earlier whose results are stored. They appear on the upload page
-under **"No PDF at hand? Try a sample"**, open instantly without calling Gemini, and always show
-a **"Stored sample result"** label. That keeps the demo working even when Gemini is out of quota
-or overloaded.
+Samples are decks whose results are stored. They appear under **Sample decks** in the web app,
+open instantly without calling Gemini, and can't be processed again. That keeps the demo
+working even when Gemini is out of quota or overloaded.
 
-Mark samples from the project folder (with the `solvefirst` environment active):
+The sample PDFs are in `frontend/public/sample-decks/`. The web app serves them, so a visitor
+can download the slides. At every start, the backend stores each PDF in that folder like an
+upload (S3 bucket and TiDB), finds its problems with Gemini once, and marks it as a sample. This
+runs in the background, so the API answers requests meanwhile. The file's SHA-256 fingerprint
+finds a stored deck again, so later starts call Gemini only for new files. If Gemini fails, the
+next start tries that deck again.
+
+To add a sample, put its PDF in the folder. Then add a card for it to `SAMPLE_CARDS` in
+`frontend/src/useSampleDecks.ts`. To replace a sample, replace its PDF: the new file has a new
+fingerprint, so it is processed again.
+
+Settings (optional):
+
+- `SAMPLE_DECKS_DIR`: the folder with the sample PDFs. The default is `frontend/public/sample-decks`.
+  The API Docker image contains the same folder at the same path.
+- `SEED_SAMPLE_DECKS=false`: do not store or process the sample decks at startup.
+
+To store and process the samples now and wait for the result, run from the project folder:
+
+```powershell
+python -m app.samples seed
+```
+
+Show all decks, or mark another processed deck as a sample by hand:
 
 ```powershell
 python -m app.samples list
@@ -404,7 +426,7 @@ appears on the live site too.
 
 Samples are **read-only**: `process?force=true` on a sample answers 409, and the web app hides
 **Find problems again** for them, so nobody can spend quota on them or overwrite them during the
-demo. To update a sample, `remove` it, click **Find problems again**, then `add` it again.
+demo.
 
 Sample slides are publicly visible on the live site. Only use decks you have permission to show.
 

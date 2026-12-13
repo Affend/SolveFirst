@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Info, Link2, ListOrdered, ScanText, type LucideIcon } from "lucide-react";
+import { ArrowRight, Download, Info, Link2, ListOrdered, ScanText, type LucideIcon } from "lucide-react";
 import { SampleDeckLink } from "../components/SampleDeckLink";
 import { cn } from "cn";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
@@ -11,9 +11,10 @@ import {
   sampleCard,
   sampleTitle,
   sectionTitle,
+  textLink,
 } from "../components/workspace-ui";
 import { plural } from "../format";
-import { findSampleDeck, SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
+import { findSampleDeck, SAMPLE_CARDS, samplePdfUrl, useSampleDecks } from "../useSampleDecks";
 
 // The three parts of a sample guide, in the order a student uses them.
 const GUIDE_STEPS: { icon: LucideIcon; title: string; detail: string }[] = [
@@ -44,11 +45,11 @@ function SampleDecksPage() {
           {SAMPLE_CARDS.map((card) => {
             const { icon: Icon, subject, title, description } = card;
             return (
-              <li key={title}>
+              <li key={title} className="flex flex-col gap-2.5">
                 <SampleDeckLink
                   deck={findSampleDeck(card, samples)}
                   // Side by side, the cards keep one height so their buttons line up.
-                  className={cn(sampleCard, "gap-2.5 p-[17px] min-[720px]:min-h-[218px] min-[900px]:min-h-[260px] min-[900px]:gap-3.5 min-[900px]:p-6")}
+                  className={cn(sampleCard, "h-auto flex-1 gap-2.5 p-[17px] min-[720px]:min-h-[218px] min-[900px]:min-h-[260px] min-[900px]:gap-3.5 min-[900px]:p-6")}
                 >
                   <span className="flex items-center justify-between">
                     <span className={cn(iconTile, "size-10 min-[900px]:size-12 min-[900px]:rounded-[10px]")}>
@@ -63,6 +64,11 @@ function SampleDecksPage() {
                     <ArrowRight size={14} aria-hidden="true" className={sampleArrow} />
                   </span>
                 </SampleDeckLink>
+                {/* Outside the card: a link can't hold another link. */}
+                <a className={cn(textLink, "self-start px-1 text-db-muted")} href={samplePdfUrl(card)} download>
+                  <Download size={14} aria-hidden="true" className="text-db-accent" />
+                  Download the slides (PDF)
+                </a>
               </li>
             );
           })}
