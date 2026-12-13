@@ -198,11 +198,14 @@ class ProblemsResponse(BaseModel):
 
 
 class SampleOut(BaseModel):
-    document_id: str
+    # None for a deck in SAMPLE_DECKS_DIR that is not stored yet: POST /samples/{file}/open stores it.
+    document_id: str | None
     filename: str
-    page_count: int
+    page_count: int | None  # None until the deck is stored
     problem_count: int
     model_name: str | None
+    ready: bool  # the result is stored, so the sample opens without an AI call
+    processing_started_at: datetime | None = None  # set while Gemini works on the deck
 
 
 class MyDocumentOut(BaseModel):

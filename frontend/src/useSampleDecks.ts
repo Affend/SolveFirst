@@ -51,7 +51,7 @@ export function useSampleDecks(): SampleDeck[] {
   return samples;
 }
 
-/** The stored deck a card opens, or undefined when the backend has no such sample. */
+/** The sample a card opens (ready or not), or undefined when the backend doesn't list it. */
 export function findSampleDeck(card: SampleCard, samples: SampleDeck[]): SampleDeck | undefined {
   return samples.find((sample) => card.match.test(sample.filename));
 }

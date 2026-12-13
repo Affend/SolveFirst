@@ -6,6 +6,9 @@ with Gemini once, and marks it as a sample. The file's SHA-256 fingerprint finds
 so a deck that is stored and processed already costs no Gemini call. To replace a sample, put
 the new PDF in the folder and remove the old one: the new file has a new fingerprint.
 
+A visitor who opens a sample before the startup has processed it does not wait for the next
+start: POST /samples/{file}/open (app/main.py) stores and processes that deck at once.
+
 Run from the project folder:
 
     python -m app.samples list
@@ -43,8 +46,9 @@ from app.processing import build_problem_rows, end_processing, log_result, proce
 
 logger = logging.getLogger("solvefirst.samples")
 
-# How often the seeder looks again while another server process works on the same sample.
-WAIT_SECONDS = 15
+# How often process_sample looks again while another request or server process works on the
+# same sample.
+WAIT_SECONDS = 5
 # Nobody waits for a sample, so an overloaded Gemini gets more tries than a visitor's request.
 BUSY_TRIES = 3
 BUSY_WAIT_SECONDS = 60
@@ -53,16 +57,35 @@ BUSY_WAIT_SECONDS = 60
 # ---------- Seeding: the PDFs in SAMPLE_DECKS_DIR ----------
 
 
-def sample_files(folder: Path) -> list[Path]:
-    """The sample PDFs in the folder, by name."""
+def sample_files(folder: Path | None = None) -> list[Path]:
+    """The sample PDFs in the folder (default: SAMPLE_DECKS_DIR), by name."""
+    folder = folder or settings.sample_decks_dir
     if not folder.is_dir():
         return []
     return sorted(path for path in folder.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
 
 
-def store_sample(db: Session, path: Path, pdf_bytes: bytes) -> Document | None:
-    """Find or store the deck in the file, marked as a sample. None when another server process
-    stored the same file at the same moment: that process then handles it."""
+def find_sample_file(file_name: str) -> Path | None:
+    """The sample PDF with this exact name, or None. Only names from the folder listing match,
+    so a name like "../.env" never reaches the disk."""
+    return next((path for path in sample_files() if path.name == file_name), None)
+
+
+_fingerprints: dict[tuple[Path, int, int], str] = {}
+
+
+def file_sha256(path: Path) -> str:
+    """The SHA-256 of a sample PDF. Kept in memory until the file changes, so listing the
+    samples does not read every PDF again."""
+    stat = path.stat()
+    key = (path, stat.st_size, stat.st_mtime_ns)
+    if key not in _fingerprints:
+        _fingerprints[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return _fingerprints[key]
+
+
+def store_sample(db: Session, path: Path, pdf_bytes: bytes) -> Document:
+    """Find or store the deck in the file, marked as a sample."""
     sha256 = hashlib.sha256(pdf_bytes).hexdigest()
     document = db.scalar(select(Document).where(Document.file_sha256 == sha256))
     if document is not None:
@@ -87,9 +110,9 @@ def store_sample(db: Session, path: Path, pdf_bytes: bytes) -> Document | None:
     db.add(document)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError:  # another server process stored the same file at the same moment
         db.rollback()
-        return None
+        return db.scalar(select(Document).where(Document.file_sha256 == sha256))
     logger.info("Sample %s stored: %s, %s pages.", document.id, document.filename, document.page_count)
     return document
 
@@ -146,7 +169,7 @@ def seed_sample(engine: Engine, path: Path) -> None:
     pdf_bytes = path.read_bytes()
     with Session(engine) as db:
         document = store_sample(db, path, pdf_bytes)
-        if document is None or document.status == "processed":
+        if document.status == "processed":
             return
         document_id = document.public_id  # process_sample closes the session, which detaches document
         for attempt in range(1, BUSY_TRIES + 1):

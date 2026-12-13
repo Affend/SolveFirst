@@ -2,7 +2,8 @@
 
 Flow:  POST /documents  ->  POST /documents/{id}/process  ->  GET /documents/{id}/problems
 The web app also loads slide images from GET /documents/{id}/pages/{n}/image,
-and the demo samples from GET /samples. A signed-in user lists their decks with
+and the demo samples from GET /samples (POST /samples/{file}/open prepares one that is not
+ready yet). A signed-in user lists their decks with
 GET /me/documents and removes one with DELETE /me/documents/{id}.
 
 {id} is a document's random public id (e.g. "x7Qk2bE9..."), never the internal number,
@@ -56,7 +57,14 @@ from app.processing import (
     processing_since,
     save_result,
 )
-from app.samples import seed_sample_decks
+from app.samples import (
+    file_sha256,
+    find_sample_file,
+    process_sample,
+    sample_files,
+    seed_sample_decks,
+    store_sample,
+)
 from app.schemas import (
     MeOut,
     MyDocumentOut,
@@ -325,29 +333,76 @@ def delete_my_document(document_id: str, user: CurrentUser = Depends(require_use
     return Response(status_code=204)
 
 
+def sample_out(filename: str, document: Document | None) -> SampleOut:
+    if document is None:
+        return SampleOut(
+            document_id=None, filename=filename, page_count=None, problem_count=0, model_name=None, ready=False
+        )
+    return SampleOut(
+        document_id=document.public_id,
+        filename=document.filename,
+        page_count=document.page_count,
+        problem_count=len(document.problems),
+        model_name=document.model_name,
+        ready=document.status == "processed",
+        processing_started_at=processing_since(document),
+    )
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
-    """The demo samples: decks processed earlier whose stored results open without an AI call.
+    """The demo samples: every PDF in SAMPLE_DECKS_DIR, and other decks marked as samples.
+
+    A sample with ready=true opens without an AI call. One that is not ready yet opens with
+    POST /samples/{file}/open, which stores and processes it once.
 
     Besides GET /me/documents (a user's own uploads), this is the only list of documents the
     API offers. Other uploads are reachable only by someone who has their (random) link.
     """
-    samples = db.scalars(
-        select(Document)
-        .where(Document.is_sample, Document.status == "processed")
-        .options(selectinload(Document.problems))
-        .order_by(Document.filename)
+    documents = db.scalars(
+        select(Document).where(Document.is_sample).options(selectinload(Document.problems))
     ).all()
-    return [
-        SampleOut(
-            document_id=document.public_id,
-            filename=document.filename,
-            page_count=document.page_count,
-            problem_count=len(document.problems),
-            model_name=document.model_name,
-        )
-        for document in samples
+    by_fingerprint = {document.file_sha256: document for document in documents}
+    samples = []
+    listed = set()
+    for path in sample_files():
+        document = by_fingerprint.get(file_sha256(path))
+        samples.append(sample_out(path.name, document))
+        if document is not None:
+            listed.add(document.id)
+    # Samples marked by hand with "python -m app.samples add": only their stored results.
+    samples += [
+        sample_out(document.filename, document)
+        for document in documents
+        if document.id not in listed and document.status == "processed"
     ]
+    return sorted(samples, key=lambda sample: sample.filename)
+
+
+@app.post("/samples/{file_name}/open", response_model=ProblemsResponse, tags=["samples"])
+def open_sample(file_name: str, db: Session = Depends(get_db)):
+    """Open a sample deck from SAMPLE_DECKS_DIR by its file name, e.g. "N-point DFT Sample Deck.pdf".
+
+    A deck that is not stored yet is stored, and a deck without a result is processed with
+    Gemini now: this takes 1–3 minutes, once. When another request processes it already, this
+    one waits for that result. Every later call answers from TiDB at once."""
+    path = find_sample_file(file_name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="There is no sample deck with this name.")
+    pdf_bytes = path.read_bytes()
+    try:
+        document = store_sample(db, path, pdf_bytes)
+    except (NotAPdfError, UnreadablePdfError):
+        logger.error("The sample %s is not a readable PDF.", path.name)
+        raise HTTPException(status_code=500, detail="This sample deck can't be opened. Try another sample.")
+    document_id = document.public_id
+    cached = document.status == "processed"
+    if not cached:
+        process_sample(db, document_id, pdf_bytes)  # raises GeminiError when Gemini fails
+    document = get_document_or_404(db, document_id)
+    if document.status != "processed":  # the deck was deleted while another request processed it
+        raise HTTPException(status_code=409, detail="This sample isn't ready. Try again.")
+    return problems_response(document, cached=cached)
 
 
 @app.post("/documents", response_model=UploadResponse, tags=["documents"])

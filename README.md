@@ -21,7 +21,8 @@ POST /documents/{id}/process          send the PDF + page text to Gemini, get pr
                                       check every quote against the page text, store in TiDB
 GET  /documents/{id}/problems         read the stored problems and steps back from TiDB
 GET  /documents/{id}/pages/{n}/image  one PDF page as a PNG image (shown beside each step)
-GET  /samples                         the demo samples (stored results, no AI call)
+GET  /samples                         the demo samples, and whether each one is ready
+POST /samples/{file}/open             open a sample: stores and processes it first if needed
 GET  /health                          "is the server up?" for the hosting platform
 GET  /me                              the signed-in user, read from the Supabase access token
 ```
@@ -389,6 +390,11 @@ upload (S3 bucket and TiDB), finds its problems with Gemini once, and marks it a
 runs in the background, so the API answers requests meanwhile. The file's SHA-256 fingerprint
 finds a stored deck again, so later starts call Gemini only for new files. If Gemini fails, the
 next start tries that deck again.
+
+A visitor does not have to wait for that. A click on a sample that is not ready calls
+`POST /samples/{file}/open`, which stores and processes that deck at once. The card shows
+**Preparing the guide** with a timer, then the guide opens. If Gemini fails, the card shows the
+error and **Try again**. Every later click opens the stored result without an AI call.
 
 To add a sample, put its PDF in the folder. Then add a card for it to `SAMPLE_CARDS` in
 `frontend/src/useSampleDecks.ts`. To replace a sample, replace its PDF: the new file has a new

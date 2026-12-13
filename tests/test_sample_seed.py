@@ -90,6 +90,7 @@ def test_a_new_pdf_is_stored_processed_and_listed(engine, db, bucket, folder, ge
     [listed] = TestClient(app).get("/samples").json()
     assert listed["document_id"] == document.public_id
     assert listed["problem_count"] == 1
+    assert listed["ready"]
 
 
 def test_a_processed_sample_is_not_sent_to_gemini_again(engine, db, bucket, folder, gemini):
@@ -134,7 +135,9 @@ def test_a_gemini_failure_leaves_the_sample_unprocessed_for_the_next_start(
     assert len(calls) == samples.BUSY_TRIES
     assert document.status == "uploaded"
     assert document.processing_started_at is None
-    assert TestClient(app).get("/samples").json() == []
+    [listed] = TestClient(app).get("/samples").json()
+    assert listed["document_id"] == document.public_id
+    assert not listed["ready"]
 
 
 def test_a_busy_gemini_is_asked_again(engine, db, bucket, folder, gemini, monkeypatch):
@@ -173,3 +176,64 @@ def test_a_missing_folder_stores_nothing(engine, db, bucket, tmp_path, monkeypat
     samples.seed_sample_decks(engine)
 
     assert db.scalars(select(Document)).all() == []
+
+
+# ---------- Opening a sample that is not ready yet: POST /samples/{file}/open ----------
+
+
+def test_a_sample_that_is_not_stored_is_listed_as_not_ready(engine, db, bucket, folder):
+    (folder / "N-point DFT Sample Deck.pdf").write_bytes(make_pdf("Example 1: DFT"))
+
+    [listed] = TestClient(app).get("/samples").json()
+
+    assert listed["filename"] == "N-point DFT Sample Deck.pdf"
+    assert listed["document_id"] is None
+    assert not listed["ready"]
+
+
+def test_opening_a_sample_stores_and_processes_it_once(engine, db, bucket, folder, gemini):
+    (folder / "N-point DFT Sample Deck.pdf").write_bytes(make_pdf("Example 1: DFT"))
+    client = TestClient(app)
+
+    first = client.post("/samples/N-point DFT Sample Deck.pdf/open")
+    second = client.post("/samples/N-point%20DFT%20Sample%20Deck.pdf/open")
+
+    assert first.status_code == 200
+    assert first.json()["is_sample"]
+    assert not first.json()["cached"]
+    assert [problem["title"] for problem in first.json()["problems"]] == ["Encode the sequence"]
+    assert second.json()["cached"]
+    assert second.json()["document_id"] == first.json()["document_id"]
+    assert len(gemini) == 1
+    [listed] = client.get("/samples").json()
+    assert listed["ready"]
+    assert listed["document_id"] == first.json()["document_id"]
+
+
+def test_opening_a_sample_reports_a_gemini_failure_and_can_be_tried_again(
+    engine, db, bucket, folder, gemini, monkeypatch
+):
+    (folder / "deck.pdf").write_bytes(make_pdf("Example 1"))
+    answer = samples.extract_problems
+
+    def busy(*args, **kwargs):
+        raise GeminiBusyError("busy")
+
+    monkeypatch.setattr(samples, "extract_problems", busy)
+    client = TestClient(app)
+    failed = client.post("/samples/deck.pdf/open")
+    monkeypatch.setattr(samples, "extract_problems", answer)
+    retried = client.post("/samples/deck.pdf/open")
+
+    assert failed.status_code == 503
+    assert retried.status_code == 200
+    assert db.scalar(select(Document)).processing_started_at is None
+
+
+def test_only_files_in_the_sample_folder_can_be_opened(engine, db, bucket, folder, gemini):
+    (folder / "deck.pdf").write_bytes(make_pdf("Example 1"))
+    client = TestClient(app)
+
+    assert client.post("/samples/other.pdf/open").status_code == 404
+    assert client.post("/samples/..%2F.env/open").status_code == 404
+    assert gemini == []
