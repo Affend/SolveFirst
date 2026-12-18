@@ -7,12 +7,17 @@ Ollama, vLLM, LM Studio, ...) all offer.
 By default the PDF is attached as a "file" content part, next to the page text, so the model
 also sees the diagrams. Many local servers (Ollama, vLLM, LM Studio) cannot read a PDF: for them,
 set OPENAI_COMPAT_<NAME>_SEND_PDF=false and the model gets only the page text.
+
+The answer is streamed. A proxy in front of the endpoint (Cloudflare closes a request with a 524
+after 100 seconds without a response) then gets the response at once and the text as the model
+writes it, so a slow model is not cut off.
 """
 
 import base64
 import json
 import logging
 import re
+import time
 
 import openai
 from pydantic import ValidationError
@@ -115,15 +120,46 @@ def build_request(
     return request
 
 
+def _stream_answer(provider: OpenAICompatProvider, request: dict) -> tuple[str, str | None]:
+    """Send the request as a stream and join the text. Returns the answer and its finish reason.
+
+    The client timeout limits only the wait for each piece of a stream, so the whole answer gets
+    its own limit here: OPENAI_COMPAT_TIMEOUT_SECONDS from the start of the request.
+    """
+    deadline = time.monotonic() + settings.openai_compat_timeout_seconds
+    parts: list[str] = []
+    finish_reason = None
+    with client_for(provider).chat.completions.create(**request, stream=True) as stream:
+        for chunk in stream:
+            if time.monotonic() > deadline:
+                raise AITimeoutError(f"{provider.label} took too long to respond. Please try again.")
+            # The last chunk can have no choices (it carries only the token usage).
+            choice = chunk.choices[0] if chunk.choices else None
+            if choice is None:
+                continue
+            if choice.delta is not None and choice.delta.content:
+                parts.append(choice.delta.content)
+            if choice.finish_reason:
+                finish_reason = choice.finish_reason
+    return "".join(parts), finish_reason
+
+
 def extract_problems(
     provider: OpenAICompatProvider, model: str, pdf_bytes: bytes, page_texts: list[str], ai_examples: bool = False
 ) -> ExtractionResult:
     """One request to one model of one provider (the client retries once). Raises AIError."""
     schema = ExtractionWithAiExamples if ai_examples else ExtractionResult
+    request = build_request(provider, model, pdf_bytes, page_texts, ai_examples)
     try:
-        completion = client_for(provider).chat.completions.create(
-            **build_request(provider, model, pdf_bytes, page_texts, ai_examples)
+        answer, finish_reason = _stream_answer(provider, request)
+    except AITimeoutError:
+        logger.error(
+            "%s call to %s took longer than %s seconds.",
+            provider.name,
+            model,
+            settings.openai_compat_timeout_seconds,
         )
+        raise
     except Exception as exc:
         # Log only the provider, model, error type and status code, never the request or any key.
         logger.error(
@@ -135,11 +171,9 @@ def extract_problems(
         )
         raise _translate_error(exc, provider, model) from exc
 
-    choice = completion.choices[0] if completion.choices else None
-    if choice is not None and choice.finish_reason == "length":
+    if finish_reason == "length":
         logger.error("%s's answer was cut off at its output limit.", model)
         raise AIError(f"{model}'s answer was too long and was cut off. Try a model with a larger output limit.")
-    answer = (choice.message.content if choice is not None else None) or ""
     try:
         return schema.model_validate_json(_json_text(answer))
     except ValidationError as exc:

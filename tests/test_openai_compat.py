@@ -53,9 +53,33 @@ def use_providers(monkeypatch, *providers, **changes):
     monkeypatch.setattr(openai_compat, "settings", settings)
 
 
-def completion(content: str | None, finish_reason: str = "stop"):
-    message = SimpleNamespace(content=content)
-    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish_reason)])
+class FakeStream:
+    """What create(stream=True) returns: a context manager that yields the chunks."""
+
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return None
+
+    def __iter__(self):
+        return iter(self.chunks)
+
+
+def chunk(content: str | None, finish_reason: str | None = None):
+    delta = SimpleNamespace(content=content)
+    return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=finish_reason)])
+
+
+def completion(content: str | None, finish_reason: str = "stop") -> FakeStream:
+    """A streamed answer: the text in two pieces, then the finish reason, then a usage-only chunk."""
+    middle = len(content or "") // 2
+    pieces = [content[:middle], content[middle:]] if content else [content]
+    chunks = [chunk(piece) for piece in pieces] + [chunk(None, finish_reason), SimpleNamespace(choices=[])]
+    return FakeStream(chunks)
 
 
 def fake_client(monkeypatch, answer) -> list[dict]:
@@ -226,6 +250,35 @@ def test_a_provider_model_goes_to_its_endpoint(monkeypatch):
     assert result.problems == []
     assert model_used == "qwen3:8b"  # saved as the document's model_name
     assert calls[0]["model"] == "qwen3:8b"
+    assert calls[0]["stream"] is True
+
+
+def test_the_streamed_pieces_are_joined(monkeypatch):
+    use_providers(monkeypatch, provider())
+    fake_client(monkeypatch, completion('{"problems": [], "ai_examples": []}'))
+    result = openai_compat.extract_problems(provider(), "m", b"", PAGE_TEXTS, ai_examples=True)
+    assert result.problems == [] and result.ai_examples == []
+
+
+def test_a_stream_longer_than_the_timeout_is_an_error(monkeypatch):
+    use_providers(monkeypatch, provider(), openai_compat_timeout_seconds=1)
+    fake_client(monkeypatch, completion('{"problems": []}'))
+    times = [0.0, 0.5, 2.0]  # the start, the first chunk, the second chunk
+    monkeypatch.setattr(openai_compat, "time", SimpleNamespace(monotonic=lambda: times.pop(0)))
+    with pytest.raises(AITimeoutError, match="took too long"):
+        openai_compat.extract_problems(provider(), "m", b"", PAGE_TEXTS)
+
+
+def test_an_error_in_the_middle_of_a_stream_is_translated(monkeypatch):
+    use_providers(monkeypatch, provider())
+
+    def broken_chunks():
+        yield chunk('{"problems": ')
+        raise openai.APIConnectionError(request=REQUEST)
+
+    fake_client(monkeypatch, FakeStream(broken_chunks()))
+    with pytest.raises(AIBusyError, match="can't be reached"):
+        openai_compat.extract_problems(provider(), "m", b"", PAGE_TEXTS)
 
 
 # The request
