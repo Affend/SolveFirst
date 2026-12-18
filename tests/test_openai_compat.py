@@ -96,7 +96,7 @@ def test_providers_are_read_from_their_variables(monkeypatch):
     monkeypatch.setenv("OPENAI_COMPAT_OPENROUTER_API_KEY", "sk-test")
     monkeypatch.setenv("OPENAI_COMPAT_OPENROUTER_MODELS", "openai/gpt-5-mini, google/gemma-3-27b-it")
     monkeypatch.setenv("OPENAI_COMPAT_OPENROUTER_LABEL", "OpenRouter")
-    monkeypatch.setenv("OPENAI_COMPAT_OPENROUTER_SEND_PDF", "true")
+    monkeypatch.setenv("OPENAI_COMPAT_LOCAL_OLLAMA_SEND_PDF", "false")
     monkeypatch.setenv("OPENAI_COMPAT_OPENROUTER_REASONING_EFFORT", "High")
     monkeypatch.setenv("OPENAI_COMPAT_LOCAL_OLLAMA_BASE_URL", "http://localhost:11434/v1")
     monkeypatch.setenv("OPENAI_COMPAT_LOCAL_OLLAMA_MODELS", "qwen3:8b")
@@ -109,14 +109,14 @@ def test_providers_are_read_from_their_variables(monkeypatch):
     assert openrouter.api_key == "sk-test"
     assert openrouter.models == ("openai/gpt-5-mini", "google/gemma-3-27b-it")
     assert openrouter.label == "OpenRouter"
-    assert openrouter.send_pdf is True
+    assert openrouter.send_pdf is True  # the default: the PDF and its page text
     assert openrouter.json_mode == "json_schema"  # the default
     assert openrouter.reasoning_effort == "high"
     assert ollama.name == "local-ollama"
     assert ollama.env_prefix == "OPENAI_COMPAT_LOCAL_OLLAMA_"
     assert ollama.label == "local-ollama"  # no label: the name
     assert ollama.api_key is None
-    assert ollama.send_pdf is False  # the default: the page text only
+    assert ollama.send_pdf is False
     assert ollama.json_mode == "json_object"
     assert ollama.reasoning_effort is None
 

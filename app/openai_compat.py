@@ -4,8 +4,9 @@ Each provider in OPENAI_COMPAT_PROVIDERS (see app/config.py) has its own base UR
 models. We use Chat Completions, the API that OpenAI-compatible servers (OpenRouter, Groq,
 Ollama, vLLM, LM Studio, ...) all offer.
 
-Most of these servers cannot read a PDF, so by default the model gets only the page text.
-With OPENAI_COMPAT_<NAME>_SEND_PDF=true the PDF is attached as a "file" content part too.
+By default the PDF is attached as a "file" content part, next to the page text, so the model
+also sees the diagrams. Many local servers (Ollama, vLLM, LM Studio) cannot read a PDF: for them,
+set OPENAI_COMPAT_<NAME>_SEND_PDF=false and the model gets only the page text.
 """
 
 import base64
