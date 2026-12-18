@@ -8,7 +8,7 @@ problems  1──* steps          (numbered solution steps, each linked to a pag
 """
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Engine, ForeignKey, String, Text, UniqueConstraint, false, inspect, text
 from sqlalchemy.dialects.mysql import MEDIUMBLOB, MEDIUMTEXT
@@ -20,6 +20,10 @@ from app.database import Base
 def utc_now() -> datetime:
     """Current time in UTC. MySQL DATETIME has no time zone, so we always store UTC."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# How long a guest upload is kept: its PDF, page text, problems and steps. See app/retention.py.
+GUEST_RETENTION = timedelta(days=7)
 
 
 def new_public_id() -> str:
@@ -40,7 +44,11 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(500))  # disk cache, e.g. uploads/<sha256>.pdf
     # Same file uploaded twice -> same document, so we never pay Gemini twice for it.
+    # The fingerprint of the uploaded file: a PDF, or a PPTX or PPT that was converted to PDF.
     file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    # The fingerprint of the stored PDF when it is not the uploaded file (a converted PPTX or
+    # PPT). None = the stored PDF is the uploaded file. Checks the copy from the bucket.
+    pdf_sha256: Mapped[str | None] = mapped_column(String(64))
     page_count: Mapped[int]
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # "uploaded" or "processed"
     message: Mapped[str | None] = mapped_column(String(500))
@@ -55,6 +63,9 @@ class Document(Base):
     # When the processing that runs now started (whole seconds, UTC), so every tab and a reloaded
     # page show the same timer. None when no processing runs. See processing_since() in main.py.
     processing_started_at: Mapped[datetime | None]
+    # When a guest upload is deleted (UTC). None for a deck in someone's "My study guides" and for
+    # samples: they stay until someone deletes them. See app/retention.py.
+    expires_at: Mapped[datetime | None]
 
     pages: Mapped[list["Page"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", order_by="Page.page_number"
@@ -161,6 +172,8 @@ NEW_COLUMNS = [
     ("documents", "ai_examples", "BOOLEAN NOT NULL DEFAULT FALSE"),  # AI practice examples
     ("problems", "ai_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("documents", "processing_started_at", "DATETIME NULL"),  # processing status for every tab
+    ("documents", "expires_at", "DATETIME NULL"),  # guest uploads are deleted after GUEST_RETENTION
+    ("documents", "pdf_sha256", "VARCHAR(64) NULL"),  # PPTX and PPT uploads, converted to PDF
 ]
 
 
@@ -196,6 +209,16 @@ def upgrade_old_tables(engine: Engine) -> None:
                         {"public_id": new_public_id(), "id": document_id},
                     )
                 connection.execute(text("CREATE UNIQUE INDEX uq_documents_public_id ON documents (public_id)"))
+            if (table, column) == ("documents", "expires_at"):
+                # Guest uploads from before the retention policy: start their time now, so none of
+                # them is deleted without notice at the first start of this code.
+                connection.execute(
+                    text(
+                        "UPDATE documents SET expires_at = :expires_at WHERE is_sample = FALSE "
+                        "AND id NOT IN (SELECT document_id FROM user_documents)"
+                    ),
+                    {"expires_at": (utc_now() + GUEST_RETENTION).replace(microsecond=0)},
+                )
 
 
 def link_first_uploaders(engine: Engine) -> None:

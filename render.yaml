@@ -17,6 +17,12 @@ services:
         value: 3.12.16
       - key: MAX_UPLOAD_MB
         value: "20"
+      - key: MAX_PAGES
+        value: "150"
+      # Optional: the address of a Gotenberg server that converts PPTX and PPT uploads to PDF.
+      # Render's Python service cannot run LibreOffice itself. Empty = PDF uploads only.
+      - key: GOTENBERG_URL
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
@@ -58,6 +64,9 @@ services:
         sync: false
       - key: GEMINI_FALLBACK_THINKING_LEVEL
         sync: false
+      # Optional: more models from OpenAI-compatible endpoints. Their variable names depend on the
+      # endpoint names, so add them in the Environment tab: OPENAI_COMPAT_PROVIDERS, then
+      # OPENAI_COMPAT_<NAME>_BASE_URL, _MODELS and the optional ones (see .env.example).
 
   # The React web app, built once and served as static files.
   - type: web

@@ -195,6 +195,17 @@ class ProblemsResponse(BaseModel):
     message: str
     problems: list[ProblemOut]
     processing_started_at: datetime | None = None  # set while the deck is being processed again
+    expires_at: datetime | None = None  # when a guest upload is deleted (UTC); None: it stays
+
+
+class ModelOut(BaseModel):
+    """One model a student can choose in the upload dialog (GET /models)."""
+
+    id: str  # "default", "lite" or "<provider>:<model>"; sent back as ?model= to process a deck
+    name: str
+    detail: str
+    note: str  # what happens when the model fails
+    is_default: bool
 
 
 class SampleOut(BaseModel):
@@ -228,6 +239,15 @@ class UploadResponse(BaseModel):
     status: str
     already_uploaded: bool  # True when this exact file was uploaded before
     warning: str | None = None
+    expires_at: datetime | None = None  # when a guest upload is deleted (UTC); None: it stays
+
+
+class UploadLimitsOut(BaseModel):
+    """What an upload may be. The limits are the same for every format."""
+
+    formats: list[str]  # file extensions without the dot, e.g. ["pdf", "pptx", "ppt"]
+    max_upload_mb: int  # the file, and the PDF made from a PPTX or PPT file
+    max_pages: int  # pages of a PDF, slides of a PPTX or PPT file
 
 
 class MeOut(BaseModel):

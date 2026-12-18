@@ -51,7 +51,7 @@ function StudyGuidesPage() {
     <WorkspaceLayout current="study-guides" title="My study guides">
       <div className="flex flex-col items-start gap-4 min-[720px]:flex-row min-[720px]:items-center min-[720px]:justify-between">
         <PageIntro title="My study guides">
-          Find your uploaded lecture PDFs and pick up with a worked example.
+          Find your uploaded lecture slides and pick up with a worked example.
         </PageIntro>
         <UploadPdfButton />
       </div>
@@ -79,7 +79,7 @@ function GuideLibrary() {
     return (
       <LibraryMessage
         title="Sign in to see your study guides"
-        detail="Your uploads are listed here once you sign in. Guest uploads are not kept in a list."
+        detail="Your uploads are listed here once you sign in. Guest uploads are not kept in a list, and SolveFirst deletes them after 7 days."
         action={
           <Link to="/login" className={secondaryButton}>
             <LogIn size={15} aria-hidden="true" />
@@ -109,7 +109,7 @@ function GuideLibrary() {
     return (
       <LibraryMessage
         title="No study guides yet"
-        detail="Upload a lecture PDF to create your first guide."
+        detail="Upload lecture slides to create your first guide."
       />
     );
   }

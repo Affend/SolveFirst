@@ -45,7 +45,7 @@ function LoginPage() {
         <div className="flex flex-col items-start gap-[15px]">
           <p className="inline-flex items-center gap-2 rounded-[20px] border border-[#4a356b] bg-[#2e2146] px-2.5 py-[7px] font-plex text-[10px] font-medium tracking-[0.08em] text-si-accent">
             <BookOpen size={14} aria-hidden="true" />
-            <span>LECTURE PDF → STUDY GUIDE</span>
+            <span>LECTURE SLIDES → STUDY GUIDE</span>
           </p>
           <h2 className="text-[39px] leading-[1.11] font-bold tracking-[-0.044em] text-si-text">
             Learn from your slides, step by step
@@ -127,6 +127,9 @@ function LoginPage() {
                 <span>Continue as a guest</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </Link>
+              <p className="-mt-3 text-center text-[12px] text-si-muted">
+                Guest uploads are deleted after 7 days.
+              </p>
             </div>
           )}
         </div>

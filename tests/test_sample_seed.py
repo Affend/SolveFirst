@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import app.samples as samples
-from app.gemini import GeminiBusyError
+from app.ai_errors import AIBusyError
 from app.main import app
 from app.models import Document
 from app.schemas import ExtractionResult
@@ -62,7 +62,7 @@ def folder(tmp_path, monkeypatch):
 def gemini(monkeypatch):
     calls = []
 
-    def fake_extract(pdf_bytes, page_texts, use_lite=False, ai_examples=False):
+    def fake_extract(pdf_bytes, page_texts, model="default", ai_examples=False):
         calls.append(page_texts)
         return ExtractionResult.model_validate(EXTRACTION), "fake-model"
 
@@ -125,7 +125,7 @@ def test_a_gemini_failure_leaves_the_sample_unprocessed_for_the_next_start(
 
     def busy(*args, **kwargs):
         calls.append(1)
-        raise GeminiBusyError("busy")
+        raise AIBusyError("busy")
 
     monkeypatch.setattr(samples, "extract_problems", busy)
     monkeypatch.setattr(samples, "BUSY_WAIT_SECONDS", 0)
@@ -148,7 +148,7 @@ def test_a_busy_gemini_is_asked_again(engine, db, bucket, folder, gemini, monkey
     def busy_once(*args, **kwargs):
         calls.append(1)
         if len(calls) == 1:
-            raise GeminiBusyError("busy")
+            raise AIBusyError("busy")
         return answer_later(*args, **kwargs)
 
     monkeypatch.setattr(samples, "extract_problems", busy_once)
@@ -217,7 +217,7 @@ def test_opening_a_sample_reports_a_gemini_failure_and_can_be_tried_again(
     answer = samples.extract_problems
 
     def busy(*args, **kwargs):
-        raise GeminiBusyError("busy")
+        raise AIBusyError("busy")
 
     monkeypatch.setattr(samples, "extract_problems", busy)
     client = TestClient(app)

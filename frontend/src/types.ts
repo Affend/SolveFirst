@@ -10,6 +10,7 @@ export interface UploadResult {
   status: "uploaded" | "processed";
   already_uploaded: boolean;
   warning: string | null;
+  expires_at: string | null; // ISO time (UTC) when a guest upload is deleted; null: it stays
 }
 
 // Math format: formula and work are LaTeX; text fields may contain inline math as $...$.
@@ -50,6 +51,7 @@ export interface ProblemsResult {
   message: string;
   problems: Problem[];
   processing_started_at: string | null; // ISO time (UTC) while the deck is being processed again
+  expires_at: string | null; // ISO time (UTC) when a guest upload is deleted; null: it stays
 }
 
 // One deck in the signed-in user's "My study guides" list.
@@ -72,4 +74,20 @@ export interface SampleDeck {
   model_name: string | null;
   ready: boolean; // the result is stored, so the guide opens at once
   processing_started_at: string | null; // ISO time (UTC) while Gemini works on the deck
+}
+
+// A model the student can choose in the upload dialog, from GET /models.
+export interface ModelOption {
+  id: string; // "default", "lite" or "<provider>:<model>"; sent as ?model= to process a deck
+  name: string; // e.g. "Gemini 3.5 Flash" or "openai/gpt-5-mini"
+  detail: string; // one line under the name
+  note: string; // what happens when the model fails
+  is_default: boolean;
+}
+
+/** GET /upload-limits. The limits are the same for every format. */
+export interface UploadLimits {
+  formats: string[]; // file extensions without the dot: "pdf", and "pptx" and "ppt" when the server converts them
+  max_upload_mb: number; // the file, and the PDF made from a PPTX or PPT file
+  max_pages: number; // pages of a PDF, slides of a PPTX or PPT file
 }

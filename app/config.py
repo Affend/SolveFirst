@@ -8,6 +8,7 @@ so even print(settings) only shows "<Settings object at ...>".
 """
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,78 @@ def _flag(name: str, default: bool) -> bool:
     raise RuntimeError(f"{name} must be true or false.")
 
 
+def _positive_int(name: str, default: int) -> int:
+    """A whole number above 0. Empty means the default."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) == 0:
+        raise RuntimeError(f"{name} must be a whole number above 0.")
+    return int(value)
+
+
+# How an OpenAI-compatible endpoint is told to answer with JSON:
+#   json_schema: response_format type "json_schema" with our schema (OpenAI, OpenRouter, vLLM, Ollama)
+#   json_object: response_format type "json_object", and the schema goes into the prompt
+JSON_MODES = ("json_schema", "json_object")
+
+# A provider name is used in the model ids ("<name>:<model>") and in its variable names.
+_PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+
+
+@dataclass(frozen=True, repr=False)
+class OpenAICompatProvider:
+    """One OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, a local Ollama or vLLM, ...).
+
+    Set in the environment as OPENAI_COMPAT_<NAME>_..., for each name in OPENAI_COMPAT_PROVIDERS.
+    """
+
+    name: str  # lowercase, e.g. "openrouter"; model ids are "openrouter:<model>"
+    env_prefix: str  # e.g. "OPENAI_COMPAT_OPENROUTER_", to name the variables in error messages
+    label: str  # shown to the student, e.g. "OpenRouter"
+    base_url: str  # e.g. https://openrouter.ai/api/v1
+    api_key: str | None  # None for a local server that needs no key
+    models: tuple[str, ...]  # the models a student can choose, in this order
+    send_pdf: bool  # True: attach the PDF too. False: send only the page text (works everywhere).
+    json_mode: str  # one of JSON_MODES
+    reasoning_effort: str | None  # sent as reasoning_effort when set, e.g. "high"
+
+
+def _openai_compat_provider(name: str) -> OpenAICompatProvider:
+    """Read the OPENAI_COMPAT_<NAME>_* variables of one provider."""
+    prefix = "OPENAI_COMPAT_" + name.upper().replace("-", "_") + "_"
+    models = tuple(model.strip() for model in os.getenv(prefix + "MODELS", "").split(",") if model.strip())
+    if not models:
+        raise RuntimeError(f"{prefix}MODELS is missing: list the models of '{name}', comma-separated.")
+    json_mode = os.getenv(prefix + "JSON_MODE", "").strip().lower() or "json_schema"
+    if json_mode not in JSON_MODES:
+        raise RuntimeError(f"{prefix}JSON_MODE must be empty or one of: {', '.join(JSON_MODES)}.")
+    return OpenAICompatProvider(
+        name=name,
+        env_prefix=prefix,
+        label=os.getenv(prefix + "LABEL", "").strip() or name,
+        base_url=_required(prefix + "BASE_URL").strip().rstrip("/"),
+        api_key=os.getenv(prefix + "API_KEY", "").strip() or None,
+        models=models,
+        send_pdf=_flag(prefix + "SEND_PDF", default=False),
+        json_mode=json_mode,
+        reasoning_effort=os.getenv(prefix + "REASONING_EFFORT", "").strip().lower() or None,
+    )
+
+
+def _openai_compat_providers() -> tuple[OpenAICompatProvider, ...]:
+    """The providers named in OPENAI_COMPAT_PROVIDERS. Empty = only the Gemini models."""
+    names = [name.strip().lower() for name in os.getenv("OPENAI_COMPAT_PROVIDERS", "").split(",") if name.strip()]
+    for name in names:
+        if not _PROVIDER_NAME.fullmatch(name):
+            raise RuntimeError(
+                f"OPENAI_COMPAT_PROVIDERS: '{name}' must use only letters, digits, - and _, e.g. openrouter."
+            )
+    if len(set(names)) != len(names):
+        raise RuntimeError("OPENAI_COMPAT_PROVIDERS names a provider twice.")
+    return tuple(_openai_compat_provider(name) for name in names)
+
+
 def _project_path(path_text: str) -> Path:
     """Turn a path from .env into an absolute path; relative paths start at the project root."""
     path = Path(path_text)
@@ -74,6 +147,9 @@ class Settings:
     gemini_thinking_level: str | None  # None = the model's default
     gemini_fallback_model: str | None  # tried once when GEMINI_MODEL is overloaded or out of quota
     gemini_fallback_thinking_level: str | None
+    # More models a student can choose, from OpenAI-compatible endpoints. Empty = Gemini only.
+    openai_compat_providers: tuple[OpenAICompatProvider, ...]
+    openai_compat_timeout_seconds: int
     tidb_host: str
     tidb_port: int
     tidb_user: str
@@ -87,7 +163,12 @@ class Settings:
     s3_bucket: str
     s3_access_key_id: str
     s3_secret_access_key: str
-    max_upload_mb: int
+    # Upload limits, the same for every format (PDF, PPTX and PPT). See app/slides.py.
+    max_upload_mb: int  # the uploaded file, and the PDF made from a PowerPoint file
+    max_pages: int  # pages of a PDF, slides of a PowerPoint file
+    # Gotenberg (LibreOffice behind an HTTP API) converts PPTX and PPT to PDF. None = PDF only.
+    gotenberg_url: str | None  # e.g. http://localhost:3000
+    conversion_timeout_seconds: int
     upload_dir: Path
     frontend_origins: tuple[str, ...]  # web addresses allowed to call this API from a browser
     # Sign-in with Supabase. None = sign-in is off: guests still work, tokens get 503.
@@ -107,6 +188,8 @@ settings = Settings(
     # Optional backup model. Empty = no fallback: an overloaded GEMINI_MODEL shows an error.
     gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or None,
     gemini_fallback_thinking_level=_thinking_level(os.getenv("GEMINI_FALLBACK_THINKING_LEVEL")),
+    openai_compat_providers=_openai_compat_providers(),
+    openai_compat_timeout_seconds=_positive_int("OPENAI_COMPAT_TIMEOUT_SECONDS", 180),
     tidb_host=_required("TIDB_HOST"),
     tidb_port=int(_required("TIDB_PORT")),
     tidb_user=_required("TIDB_USER"),
@@ -122,7 +205,12 @@ settings = Settings(
     s3_bucket=_required("S3_BUCKET"),
     s3_access_key_id=_required("S3_ACCESS_KEY_ID"),
     s3_secret_access_key=_required("S3_SECRET_ACCESS_KEY"),
-    max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "30")),
+    max_upload_mb=_positive_int("MAX_UPLOAD_MB", 30),
+    max_pages=_positive_int("MAX_PAGES", 150),
+    gotenberg_url=os.getenv("GOTENBERG_URL", "").strip().rstrip("/") or None,
+    # Keep Gotenberg's own --api-timeout shorter than this (see compose.dev.yml), so Gotenberg
+    # stops a slow conversion first and the student sees why.
+    conversion_timeout_seconds=_positive_int("CONVERSION_TIMEOUT_SECONDS", 120),
     upload_dir=PROJECT_ROOT / "uploads",
     # The Vite dev server runs on port 5173. Comma-separated list if you need others.
     frontend_origins=tuple(

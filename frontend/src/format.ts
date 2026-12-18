@@ -2,6 +2,22 @@
 
 import type { Problem, Step } from "./types";
 
+// Guest uploads are deleted this many days after their last upload. It matches GUEST_RETENTION in
+// app/models.py.
+export const GUEST_RETENTION_DAYS = 7;
+
+/** "Sat, 26 Dec 2026, 14:05": the time a guest upload is deleted, in the reader's time zone. */
+export function formatDeletionTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** "1 step", "3 steps" */
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;

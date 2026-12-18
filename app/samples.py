@@ -38,7 +38,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import engine as default_engine
-from app.gemini import GeminiBusyError, GeminiError, extract_problems
+from app.ai import extract_problems
+from app.ai_errors import AIBusyError, AIError
 from app.models import Document, Page, utc_now
 from app.pdf_store import is_stored, save_pdf
 from app.pdf_text import NotAPdfError, UnreadablePdfError, extract_page_texts
@@ -176,7 +177,7 @@ def seed_sample(engine: Engine, path: Path) -> None:
             try:
                 process_sample(db, document_id, pdf_bytes)
                 return
-            except GeminiBusyError:
+            except AIBusyError:
                 if attempt == BUSY_TRIES:
                     raise
                 logger.warning("Gemini is busy. Trying the sample %s again in %s s.", path.name, BUSY_WAIT_SECONDS)
@@ -196,7 +197,7 @@ def seed_sample_decks(engine: Engine = default_engine) -> None:
         try:
             seed_sample(engine, path)
             continue
-        except GeminiError as error:
+        except AIError as error:
             logger.error("Could not process the sample %s: %s", path.name, error.message)
         except (NotAPdfError, UnreadablePdfError):
             logger.error("The sample %s is not a readable PDF.", path.name)

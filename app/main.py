@@ -6,6 +6,8 @@ and the demo samples from GET /samples (POST /samples/{file}/open prepares one t
 ready yet). A signed-in user lists their decks with
 GET /me/documents and removes one with DELETE /me/documents/{id}.
 
+Guest uploads are deleted 7 days after their last upload (see app/retention.py).
+
 {id} is a document's random public id (e.g. "x7Qk2bE9..."), never the internal number,
 so nobody can list other people's uploads by counting.
 
@@ -18,7 +20,6 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
@@ -31,7 +32,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import CurrentUser, optional_user, require_user
 from app.config import settings
 from app.database import Base, engine, get_db
-from app.gemini import GeminiError, extract_problems
+from app.ai import available_models, extract_problems, is_available
+from app.ai_errors import AIError
 from app.models import (
     Document,
     Page,
@@ -57,6 +59,7 @@ from app.processing import (
     processing_since,
     save_result,
 )
+from app.retention import expires_at_utc, guest_expiry, is_expired, keep_deleting_expired_documents
 from app.samples import (
     file_sha256,
     find_sample_file,
@@ -67,12 +70,15 @@ from app.samples import (
 )
 from app.schemas import (
     MeOut,
+    ModelOut,
     MyDocumentOut,
     ProblemOut,
     ProblemsResponse,
     SampleOut,
+    UploadLimitsOut,
     UploadResponse,
 )
+from app.slides import PDF, ConversionError, convert_to_pdf, file_format, upload_limits
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("solvefirst")
@@ -81,7 +87,8 @@ logger = logging.getLogger("solvefirst")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once when the server starts: make the uploads folder and the database tables, then
-    store and process the sample decks in the background."""
+    store and process the sample decks in the background, and start the deletion of expired
+    guest uploads."""
     settings.upload_dir.mkdir(exist_ok=True)
     tables_ready = False
     try:
@@ -106,18 +113,31 @@ async def lifespan(app: FastAPI):
         # server starts at once and answers requests meanwhile. A daemon thread does not keep a
         # stopping server alive: a processing cut short is tried again at the next start.
         threading.Thread(target=seed_sample_decks, args=(engine,), name="seed-samples", daemon=True).start()
+    stop_retention = threading.Event()
+    if tables_ready:
+        threading.Thread(
+            target=keep_deleting_expired_documents,
+            args=(engine, stop_retention),
+            name="guest-retention",
+            daemon=True,
+        ).start()
     yield
+    stop_retention.set()
 
 
 app = FastAPI(
     title="SolveFirst API",
-    description="Upload lecture slides as a PDF and get their example problems explained step by step.",
+    description="Upload lecture slides (PDF, PPTX or PPT) and get their example problems explained step by step.",
     version="0.3.0",
     lifespan=lifespan,
 )
 
-# Uploads may be a little bigger than the PDF itself (the form adds a few headers).
+# Uploads may be a little bigger than the file itself (the form adds a few headers).
 MAX_REQUEST_BYTES = settings.max_upload_mb * 1024 * 1024 + 1024 * 1024
+
+
+def too_large_message() -> str:
+    return f"The file is larger than {settings.max_upload_mb} MB, the upload limit."
 
 
 @app.middleware("http")
@@ -132,7 +152,7 @@ async def reject_oversized_uploads(request: Request, call_next):
     if request.method == "POST" and request.url.path == "/documents" and declared_size.isdigit():
         if int(declared_size) > MAX_REQUEST_BYTES:
             return JSONResponse(
-                status_code=413, content={"detail": f"File is larger than {settings.max_upload_mb} MB."}
+                status_code=413, content={"detail": too_large_message()}
             )
     return await call_next(request)
 
@@ -171,8 +191,8 @@ async def storage_unreachable(request: Request, exc: Exception):
     )
 
 
-@app.exception_handler(GeminiError)
-async def gemini_failed(request: Request, exc: GeminiError):
+@app.exception_handler(AIError)
+async def ai_failed(request: Request, exc: AIError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
@@ -180,14 +200,15 @@ async def gemini_failed(request: Request, exc: GeminiError):
 
 
 def get_document_or_404(db: Session, document_id: str) -> Document:
-    """Load a document (by its public id) with its problems and steps, or answer 404."""
+    """Load a document (by its public id) with its problems and steps, or answer 404.
+    An expired guest upload answers 404 too, also before the background thread deletes it."""
     query = (
         select(Document)
         .where(Document.public_id == document_id)
         .options(selectinload(Document.problems).selectinload(Problem.steps))
     )
     document = db.scalar(query)
-    if document is None:
+    if document is None or is_expired(document):
         raise HTTPException(status_code=404, detail="Document not found.")
     return document
 
@@ -211,6 +232,49 @@ def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> b
     return True
 
 
+def has_owners(db: Session, document: Document) -> bool:
+    """True when the deck is in at least one account's "My study guides"."""
+    return db.scalar(select(UserDocument.id).where(UserDocument.document_id == document.id).limit(1)) is not None
+
+
+def unsupported_format_message() -> str:
+    if upload_limits().formats == (PDF,):
+        return "Only PDF files are supported. Export your slides as a PDF, then upload it."
+    return "Only PDF, PPTX and PPT files are supported."
+
+
+def pdf_from_upload(data: bytes, file_type: str) -> bytes:
+    """The PDF to store for an upload: the file itself, or the PDF converted from a PPTX or PPT."""
+    if file_type == PDF:
+        return data
+    try:
+        return convert_to_pdf(data, file_type)
+    except ConversionError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+
+
+def read_pages(pdf_bytes: bytes, file_type: str) -> list[str]:
+    """The text of each page. Refuses a PDF that can't be read or has more pages than allowed."""
+    try:
+        page_texts = extract_page_texts(pdf_bytes)
+    except NotAPdfError:
+        raise HTTPException(status_code=415, detail="This file isn't a real PDF file.")
+    except UnreadablePdfError:
+        if file_type != PDF:  # the converter made a PDF that PyMuPDF can't open, or an empty one
+            raise HTTPException(status_code=400, detail="This file has no slides that could be converted.")
+        raise HTTPException(
+            status_code=400, detail="This PDF could not be opened (password-protected, damaged, or empty)."
+        )
+    if len(page_texts) > settings.max_pages:
+        unit = "pages" if file_type == PDF else "slides"
+        raise HTTPException(
+            status_code=413,
+            detail=f"This deck has {len(page_texts)} {unit}. The limit is {settings.max_pages} {unit}. "
+            "Split the deck, then upload each part.",
+        )
+    return page_texts
+
+
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
     pages_with_text = sum(1 for page in document.pages if page.text.strip())
     warning = None
@@ -224,6 +288,7 @@ def upload_response(document: Document, already_uploaded: bool) -> UploadRespons
         status=document.status,
         already_uploaded=already_uploaded,
         warning=warning,
+        expires_at=expires_at_utc(document),
     )
 
 
@@ -239,6 +304,7 @@ def problems_response(document: Document, cached: bool) -> ProblemsResponse:
         message=document.message or "",
         problems=[ProblemOut.model_validate(problem) for problem in document.problems],
         processing_started_at=processing_since(document),
+        expires_at=expires_at_utc(document),
     )
 
 
@@ -349,6 +415,15 @@ def sample_out(filename: str, document: Document | None) -> SampleOut:
     )
 
 
+@app.get("/models", response_model=list[ModelOut], tags=["documents"])
+def list_models():
+    """The models a student can choose to process a deck, the default first.
+
+    "default" and "lite" are the Gemini models (GEMINI_MODEL, GEMINI_FALLBACK_MODEL). The others
+    come from the OpenAI-compatible endpoints in OPENAI_COMPAT_PROVIDERS, as "<provider>:<model>"."""
+    return [ModelOut(**vars(choice)) for choice in available_models()]
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
     """The demo samples: every PDF in SAMPLE_DECKS_DIR, and other decks marked as samples.
@@ -398,66 +473,90 @@ def open_sample(file_name: str, db: Session = Depends(get_db)):
     document_id = document.public_id
     cached = document.status == "processed"
     if not cached:
-        process_sample(db, document_id, pdf_bytes)  # raises GeminiError when Gemini fails
+        process_sample(db, document_id, pdf_bytes)  # raises AIError when Gemini fails
     document = get_document_or_404(db, document_id)
     if document.status != "processed":  # the deck was deleted while another request processed it
         raise HTTPException(status_code=409, detail="This sample isn't ready. Try again.")
     return problems_response(document, cached=cached)
 
 
+@app.get("/upload-limits", response_model=UploadLimitsOut, tags=["documents"])
+def get_upload_limits():
+    """The file formats this server accepts, and the size and page limits of an upload.
+
+    The limits are the same for every format. PPTX and PPT are accepted only when the server
+    has a PowerPoint converter (GOTENBERG_URL)."""
+    limits = upload_limits()
+    return UploadLimitsOut(
+        formats=list(limits.formats), max_upload_mb=limits.max_upload_mb, max_pages=limits.max_pages
+    )
+
+
 @app.post("/documents", response_model=UploadResponse, tags=["documents"])
-def upload_document(file: UploadFile = File(..., description="A lecture slide deck as a PDF"),
+def upload_document(file: UploadFile = File(..., description="A lecture slide deck: PDF, PPTX or PPT"),
                     db: Session = Depends(get_db),
                     user: CurrentUser | None = Depends(optional_user)):
-    """Upload a PDF: the file goes to the S3 bucket, its per-page text to TiDB.
+    """Upload a slide deck: the PDF goes to the S3 bucket, its per-page text to TiDB.
 
-    Guests may upload. For a signed-in user, the deck is added to their "My study guides",
-    also when the same file was uploaded before (by them or by someone else)."""
+    A PPTX or PPT file is converted to PDF first, and only that PDF is stored. See
+    GET /upload-limits for the formats and limits.
+
+    Guests may upload. A guest upload is deleted 7 days after its last upload (expires_at in the
+    answer). For a signed-in user, the deck is added to their "My study guides", also when the
+    same file was uploaded before (by them or by someone else), and it does not expire."""
     filename = file.filename or "slides.pdf"
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=415, detail="Only PDF files are supported.")
+    file_type = file_format(filename)
+    if file_type not in upload_limits().formats:
+        raise HTTPException(status_code=415, detail=unsupported_format_message())
 
     max_bytes = settings.max_upload_mb * 1024 * 1024
-    pdf_bytes = file.file.read(max_bytes + 1)  # read one byte more than allowed to detect "too big"
-    if len(pdf_bytes) > max_bytes:
-        raise HTTPException(status_code=413, detail=f"File is larger than {settings.max_upload_mb} MB.")
+    data = file.file.read(max_bytes + 1)  # read one byte more than allowed to detect "too big"
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=413, detail=too_large_message())
 
-    try:
-        page_texts = extract_page_texts(pdf_bytes)
-    except NotAPdfError:
-        raise HTTPException(status_code=415, detail="Only PDF files are supported.")
-    except UnreadablePdfError:
-        raise HTTPException(
-            status_code=400, detail="This PDF could not be opened (password-protected, damaged, or empty)."
-        )
-
-    # The file's SHA-256 fingerprint names the object in the bucket and the cached file in
-    # uploads/, so identical uploads share one file.
-    sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    # The fingerprint of the uploaded file names the object in the bucket and the cached file
+    # in uploads/, so identical uploads share one file. It is found again before the (slow)
+    # PowerPoint conversion, so a known deck is never converted twice.
+    sha256 = hashlib.sha256(data).hexdigest()
     stored_path = f"uploads/{sha256}.pdf"
 
     existing = db.scalar(select(Document).where(Document.file_sha256 == sha256))
     if existing is not None:
         changed = False
         if not is_stored(existing):  # the object was lost: the new upload replaces it
+            pdf_bytes = pdf_from_upload(data, file_type)
+            pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
             save_pdf(sha256, pdf_bytes)
+            if pdf_sha256 != (existing.pdf_sha256 or existing.file_sha256):
+                existing.pdf_sha256 = None if pdf_sha256 == sha256 else pdf_sha256
+                changed = True
         # Record the first signed-in uploader of a guest's upload. Samples stay ownerless.
         if user and existing.uploaded_by is None and not existing.is_sample:
             existing.uploaded_by = user.id
             changed = True
         if user and add_to_my_documents(db, user, existing):
             changed = True
+        if user and existing.expires_at is not None:
+            existing.expires_at = None  # the deck is in this user's list now: it stays
+            changed = True
+        elif user is None and not existing.is_sample and not has_owners(db, existing):
+            existing.expires_at = guest_expiry()  # a new guest upload starts the 7 days again
+            changed = True
         if changed:
             db.commit()
         return upload_response(existing, already_uploaded=True)
 
+    pdf_bytes = pdf_from_upload(data, file_type)
+    page_texts = read_pages(pdf_bytes, file_type)
     document = Document(
         filename=filename[:255],
         stored_path=stored_path,
         file_sha256=sha256,
+        pdf_sha256=None if file_type == PDF else hashlib.sha256(pdf_bytes).hexdigest(),
         page_count=len(page_texts),
         status="uploaded",
         uploaded_by=user.id if user else None,
+        expires_at=None if user else guest_expiry(),
     )
     document.pages = [Page(page_number=number, text=text) for number, text in enumerate(page_texts, start=1)]
     # Upload before the database commit: a document row never points to a missing file. If the
@@ -469,7 +568,8 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         add_to_my_documents(db, user, document)
     db.commit()  # document and pages are saved together, or not at all
     logger.info(
-        "Document %s uploaded by %s: %s pages.", document.id, user.id if user else "a guest", document.page_count
+        "Document %s uploaded by %s: %s, %s pages.",
+        document.id, user.id if user else "a guest", file_type.upper(), document.page_count,
     )
     return upload_response(document, already_uploaded=False)
 
@@ -482,10 +582,12 @@ def process_document(
         description="Find the problems again even if this deck was already processed "
         "(for example with a newer GEMINI_MODEL). Replaces the stored result and uses Gemini quota.",
     ),
-    model: Literal["default", "lite"] = Query(
+    model: str = Query(
         "default",
-        description="default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup when it is busy. "
-        "lite: GEMINI_FALLBACK_MODEL only.",
+        max_length=300,
+        description="An id from GET /models. default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup "
+        "when it is busy. lite: GEMINI_FALLBACK_MODEL only. <provider>:<model>: a model of an "
+        "OpenAI-compatible endpoint from OPENAI_COMPAT_PROVIDERS.",
     ),
     ai_examples: bool = Query(
         False,
@@ -510,10 +612,9 @@ def process_document(
     if document.is_sample:
         raise HTTPException(status_code=409, detail="Samples are stored results and can't be re-processed.")
 
-    use_lite = model == "lite"
-    if use_lite and not settings.gemini_fallback_model:
+    if not is_available(model):
         raise HTTPException(
-            status_code=400, detail="Flash-Lite isn't available on this server. Choose the default model."
+            status_code=400, detail="This model isn't available on this server. Choose another model."
         )
 
     page_texts = [page.text for page in document.pages]
@@ -537,10 +638,8 @@ def process_document(
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
     try:
-        # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
-        extraction, model_used = extract_problems(
-            pdf_bytes, page_texts, use_lite=use_lite, ai_examples=ai_examples
-        )
+        # Raises AIError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
+        extraction, model_used = extract_problems(pdf_bytes, page_texts, model=model, ai_examples=ai_examples)
         problems = build_problem_rows(extraction, page_texts)
     except Exception:
         end_processing(db, document_id, started_at)
@@ -586,7 +685,7 @@ def get_problems(document_id: str, db: Session = Depends(get_db)):
 def get_page_image(document_id: str, page_number: int, db: Session = Depends(get_db)):
     """Return one page of the uploaded PDF as a PNG image, to show the slide beside a step."""
     document = db.scalar(select(Document).where(Document.public_id == document_id))
-    if document is None:
+    if document is None or is_expired(document):
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
         png = render_page_png(stored_pdf_path(document), page_number)

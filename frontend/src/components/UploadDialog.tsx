@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  History,
   Info,
   Sparkles,
   Upload,
@@ -15,11 +16,16 @@ import {
 } from "lucide-react";
 import { Dialog, Switch } from "radix-ui";
 import { cn } from "cn";
-import { processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
+import { DEFAULT_MODEL, processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
+import type { ModelOption } from "../types";
+import { useModels } from "../useModels";
 import { startProcessing } from "../processingJobs";
+import { GUEST_RETENTION_DAYS } from "../format";
 import { getAccessToken } from "../supabase";
+import { useAuth } from "../useAuth";
 import { ElapsedTime } from "./ElapsedTime";
 import { primaryButton, textLink } from "./workspace-ui";
+import { acceptAttribute, fileExtension, formatList, useUploadLimits } from "../useUploadLimits";
 
 // The dialog goes through these steps: file -> model -> working -> (the guide opens) or error.
 type Step =
@@ -29,16 +35,6 @@ type Step =
   // documentId is set when the upload worked but processing failed, so "Try again" skips the upload.
   | { name: "error"; file: File; message: string; documentId: string | null };
 
-const MODELS: { value: ProcessingModel; name: string; detail: string; isDefault?: boolean }[] = [
-  {
-    value: "default",
-    name: "Gemini 3.5 Flash",
-    detail: "Default model for extracting problems and structuring solutions.",
-    isDefault: true,
-  },
-  { value: "lite", name: "Gemini Flash-Lite", detail: "Use Flash-Lite to process this PDF directly." },
-];
-
 const dialogTitle = "text-[23px] leading-[1.25] font-bold tracking-[-0.022em] text-db-text";
 const dialogText = "text-[14px] leading-[1.5] text-db-muted";
 const dialogButton =
@@ -46,11 +42,11 @@ const dialogButton =
 const quietNote = "flex items-center gap-2 text-[12px] leading-[1.45] text-db-muted [&>svg]:flex-none";
 
 interface UploadPdfButtonProps {
-  className?: string; // the button's look; the default is the purple "Upload PDF" button
-  children?: ReactNode; // the button's content; the default is an icon and "Upload PDF"
+  className?: string; // the button's look; the default is the purple "Upload slides" button
+  children?: ReactNode; // the button's content; the default is an icon and "Upload slides"
 }
 
-/** A button that opens the dialog that uploads and processes a deck: "Upload PDF", "Upload again". */
+/** A button that opens the dialog that uploads and processes a deck: "Upload slides", "Upload again". */
 export function UploadPdfButton({ className = primaryButton, children }: UploadPdfButtonProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>({ name: "file", message: null });
@@ -68,7 +64,7 @@ export function UploadPdfButton({ className = primaryButton, children }: UploadP
         {children ?? (
           <>
             <Upload size={16} aria-hidden="true" />
-            <span>Upload PDF</span>
+            <span>Upload slides</span>
           </>
         )}
       </Dialog.Trigger>
@@ -105,9 +101,14 @@ interface StepsProps {
 }
 
 function UploadSteps({ step, setStep, onDone }: StepsProps) {
-  const [model, setModel] = useState<ProcessingModel>("default");
+  const models = useModels(); // starts to load when the dialog opens, so it is ready at the model step
+  const [pickedModel, setModel] = useState<ProcessingModel>(DEFAULT_MODEL);
+  // A list that loaded again can lack the picked model: the default model is always there.
+  const model = models.some((option) => option.id === pickedModel) ? pickedModel : DEFAULT_MODEL;
   const [aiExamples, setAiExamples] = useState(false); // also write AI practice examples
   const navigate = useNavigate();
+  const { user, loading } = useAuth();
+  const isGuest = !loading && user === null; // guest uploads are deleted after GUEST_RETENTION_DAYS
 
   /**
    * Upload the PDF (unless it is already uploaded), then find its problems. A signed-in user goes
@@ -142,6 +143,7 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
       return (
         <FileStep
           message={step.message}
+          isGuest={isGuest}
           onChosen={(file) => setStep({ name: "model", file })}
           onRefused={(message) => setStep({ name: "file", message })}
         />
@@ -150,6 +152,7 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
       return (
         <ModelStep
           file={step.file}
+          models={models}
           model={model}
           onModelChange={setModel}
           aiExamples={aiExamples}
@@ -190,18 +193,34 @@ function DialogHeading({ children, closable = true }: { children: ReactNode; clo
 
 interface FileStepProps {
   message: string | null;
+  isGuest: boolean; // show that the upload is deleted after GUEST_RETENTION_DAYS
   onChosen: (file: File) => void;
   onRefused: (message: string) => void;
 }
 
-function FileStep({ message, onChosen, onRefused }: FileStepProps) {
+function FileStep({ message, isGuest, onChosen, onRefused }: FileStepProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const limits = useUploadLimits();
+  const pdfOnly = limits.formats.length === 1;
+  const formats = formatList(limits.formats);
 
   function choose(file: File | undefined) {
     if (!file) return;
-    if (file.name.toLowerCase().endsWith(".pdf")) onChosen(file);
-    else onRefused("This file isn't a PDF. Export your slides as a PDF, then choose it again.");
+    if (!limits.formats.includes(fileExtension(file.name))) {
+      onRefused(
+        pdfOnly
+          ? "This file isn't a PDF. Export your slides as a PDF, then choose it again."
+          : `This file type isn't supported. Choose a ${formats} file.`,
+      );
+    } else if (file.size > limits.max_upload_mb * 1024 * 1024) {
+      const size = (file.size / (1024 * 1024)).toFixed(1);
+      onRefused(
+        `This file is ${size} MB. The limit is ${limits.max_upload_mb} MB. Compress the images or split the deck, then choose it again.`,
+      );
+    } else {
+      onChosen(file);
+    }
   }
 
   function onFileChosen(event: ChangeEvent<HTMLInputElement>) {
@@ -215,17 +234,19 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault(); // stop the browser from opening the PDF itself
+    event.preventDefault(); // stop the browser from opening the file itself
     setIsDragging(false);
     choose(event.dataTransfer.files[0]);
   }
 
   return (
     <>
-      <DialogHeading>Upload a lecture PDF</DialogHeading>
+      <DialogHeading>{pdfOnly ? "Upload a lecture PDF" : "Upload lecture slides"}</DialogHeading>
       <Dialog.Description className={dialogText}>
-        Choose a PDF exported from your lecture slides. SolveFirst will extract the examples already in
-        the deck.
+        {pdfOnly
+          ? "Choose a PDF exported from your lecture slides."
+          : `Choose your lecture slides as a ${formats} file.`}{" "}
+        SolveFirst will extract the examples already in the deck.
       </Dialog.Description>
       <div
         className={cn(
@@ -243,12 +264,12 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           <FileUp size={19} aria-hidden="true" />
         </span>
         <p className="text-[14px] font-semibold">
-          {isDragging ? "Drop the PDF to choose it" : "Drop your lecture PDF here"}
+          {isDragging ? "Drop the file to choose it" : "Drop your lecture slides here"}
         </p>
         <input
           ref={fileInput}
           type="file"
-          accept=".pdf,application/pdf"
+          accept={acceptAttribute(limits.formats)}
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -260,7 +281,7 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           onClick={() => fileInput.current?.click()}
         >
           <FolderOpen size={16} aria-hidden="true" />
-          <span>Choose PDF</span>
+          <span>Choose file</span>
         </button>
       </div>
       {message && (
@@ -268,16 +289,72 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           {message}
         </p>
       )}
-      <p className={quietNote}>
-        <Info size={15} aria-hidden="true" />
-        <span>PDF only. Direct PPT and PPTX uploads aren’t supported.</span>
-      </p>
+      {isGuest && <GuestRetentionNotice />}
+      <UploadLimitList formats={formats} maxMb={limits.max_upload_mb} maxPages={limits.max_pages} pdfOnly={pdfOnly} />
     </>
+  );
+}
+
+/** Tells a guest, before they choose a file, that SolveFirst deletes the upload after 7 days. */
+function GuestRetentionNotice() {
+  return (
+    <div className="flex items-start gap-2.5 rounded-lg border border-db-notice-line bg-db-notice px-3 py-2.5" role="note">
+      <History size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-warn" />
+      <p className="text-[13px] leading-[1.5] text-db-body">
+        <span className="font-semibold text-db-text">Guest uploads are kept for {GUEST_RETENTION_DAYS} days.</span>{" "}
+        After that, SolveFirst deletes the PDF and its study guide.{" "}
+        <Link to="/login" className="font-semibold text-db-accent underline-offset-2 hover:text-db-text hover:underline">
+          Sign in
+        </Link>{" "}
+        to keep your study guides.
+      </p>
+    </div>
+  );
+}
+
+/** The upload limits as three short facts, so a student knows them before choosing a file. */
+function UploadLimitList({
+  formats,
+  maxMb,
+  maxPages,
+  pdfOnly,
+}: {
+  formats: string;
+  maxMb: number;
+  maxPages: number;
+  pdfOnly: boolean;
+}) {
+  const items = [
+    { term: "Formats", value: formats },
+    { term: "Largest file", value: `${maxMb} MB` },
+    { term: "Longest deck", value: `${maxPages} pages` },
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <dl className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-3">
+        {items.map((item) => (
+          <div
+            key={item.term}
+            className="flex items-baseline justify-between gap-3 rounded-lg border border-[#38304a] px-3 py-2 min-[440px]:flex-col min-[440px]:justify-start min-[440px]:gap-0.5"
+          >
+            <dt className="text-[11px] text-db-muted">{item.term}</dt>
+            <dd className="text-[13px] font-semibold">{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {!pdfOnly && (
+        <p className={quietNote}>
+          <Info size={15} aria-hidden="true" />
+          <span>SolveFirst converts PPTX and PPT files to PDF first. Each slide becomes one page.</span>
+        </p>
+      )}
+    </div>
   );
 }
 
 interface ModelStepProps {
   file: File;
+  models: ModelOption[];
   model: ProcessingModel;
   onModelChange: (model: ProcessingModel) => void;
   aiExamples: boolean;
@@ -288,6 +365,7 @@ interface ModelStepProps {
 
 function ModelStep({
   file,
+  models,
   model,
   onModelChange,
   aiExamples,
@@ -298,22 +376,23 @@ function ModelStep({
   const groupName = useId();
   const switchId = useId();
   const switchDetailId = useId();
+  const chosen = models.find((option) => option.id === model) ?? models[0];
 
   return (
     <>
       <DialogHeading>Choose a processing model</DialogHeading>
       <Dialog.Description className={dialogText}>
-        Select the Gemini model that will turn your lecture PDF into a study guide.
+        Select the model that will turn your lecture PDF into a study guide.
       </Dialog.Description>
       <SelectedFile file={file} status="PDF selected" />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-[13px] font-semibold">Processing model</legend>
-        {MODELS.map((option) => {
-          const checked = option.value === model;
+        {models.map((option) => {
+          const checked = option.id === chosen.id;
           const Icon = checked ? CircleDot : Circle;
           return (
             <label
-              key={option.value}
+              key={option.id}
               className={cn(
                 "flex cursor-pointer items-center gap-[11px] rounded-lg border p-3 transition-[border-color,background-color] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-db-accent motion-reduce:transition-none",
                 checked ? "border-[#9c7af4] bg-db-tile" : "border-[#38304a] bg-db-surface hover:border-db-line-hover",
@@ -322,9 +401,9 @@ function ModelStep({
               <input
                 type="radio"
                 name={groupName}
-                value={option.value}
+                value={option.id}
                 checked={checked}
-                onChange={() => onModelChange(option.value)}
+                onChange={() => onModelChange(option.id)}
                 className="sr-only"
               />
               <Icon
@@ -333,10 +412,10 @@ function ModelStep({
                 className={cn("flex-none", checked ? "text-db-accent" : "text-db-muted")}
               />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-[14px] font-semibold">{option.name}</span>
+                <span className="text-[14px] font-semibold [overflow-wrap:anywhere]">{option.name}</span>
                 <span className="text-[12px] leading-[1.45] text-db-muted">{option.detail}</span>
               </span>
-              {option.isDefault && (
+              {option.is_default && (
                 <span className="flex-none rounded-[5px] bg-[#42315e] px-[7px] py-1 text-[11px] font-semibold text-[#e2d5ff]">
                   Default
                 </span>
@@ -361,7 +440,7 @@ function ModelStep({
             Add AI practice examples
           </label>
           <span id={switchDetailId} className="text-[12px] leading-[1.45] text-db-muted">
-            Gemini also writes new examples, each based on a slide that teaches a concept or method. They are
+            The model also writes new examples, each based on a slide that teaches a concept or method. They are
             labeled AI-made and link to their slide.
           </span>
         </span>
@@ -375,14 +454,12 @@ function ModelStep({
           <Switch.Thumb className="block size-4 rounded-full bg-[#cfc8e0] transition-transform duration-150 data-[state=checked]:translate-x-4 data-[state=checked]:bg-white motion-reduce:transition-none" />
         </Switch.Root>
       </div>
-      <p className={quietNote}>
-        <Info size={15} aria-hidden="true" />
-        <span>
-          {model === "default"
-            ? "If Gemini 3.5 Flash fails, SolveFirst retries with Flash-Lite."
-            : "Flash-Lite runs alone. If it fails, try again or choose Gemini 3.5 Flash."}
-        </span>
-      </p>
+      {chosen.note && (
+        <p className={quietNote}>
+          <Info size={15} aria-hidden="true" />
+          <span>{chosen.note}</span>
+        </p>
+      )}
       <div className="flex items-center justify-between gap-4 pt-0.5">
         <button type="button" className={cn(textLink, "cursor-pointer")} onClick={onBack}>
           <ArrowLeft size={15} aria-hidden="true" />
@@ -417,10 +494,12 @@ function SelectedFile({ file, status }: { file: File; status: string }) {
 function WorkingStep({ file, uploading, startedAt }: { file: File; uploading: boolean; startedAt: number }) {
   return (
     <>
-      <DialogHeading closable={false}>{uploading ? "Uploading your PDF" : "Building your study guide"}</DialogHeading>
+      <DialogHeading closable={false}>{uploading ? "Uploading your slides" : "Building your study guide"}</DialogHeading>
       <Dialog.Description className={dialogText}>
         {uploading
-          ? "Sending the deck to SolveFirst."
+          ? fileExtension(file.name) === "pdf"
+            ? "Sending the deck to SolveFirst."
+            : "Sending the deck to SolveFirst and converting it to PDF. This can take up to a minute."
           : "SolveFirst is finding the example problems in your slides. This usually takes 1–3 minutes. Keep this page open."}
       </Dialog.Description>
       <SelectedFile file={file} status={uploading ? "Uploading" : "Processing"} />

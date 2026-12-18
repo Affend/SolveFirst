@@ -1,7 +1,7 @@
 // Every call to the SolveFirst backend lives here. The frontend never talks to Gemini or TiDB.
 
 import { getAccessToken } from "./supabase";
-import type { MyDocument, ProblemsResult, SampleDeck, UploadResult } from "./types";
+import type { ModelOption, MyDocument, ProblemsResult, SampleDeck, UploadLimits, UploadResult } from "./types";
 
 // Where the FastAPI backend runs. To change it, put VITE_API_URL=... in frontend/.env.local
 export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -64,13 +64,24 @@ export function uploadDocument(file: File): Promise<UploadResult> {
 
 // documentId below is the random public id from the web address, e.g. "x7Qk2bE9...".
 
-/** Which Gemini model processes a deck. "default" falls back to Flash-Lite when it is busy. */
-export type ProcessingModel = "default" | "lite";
+/**
+ * Which model processes a deck: an id from GET /models. "default" is the main Gemini model, which
+ * falls back to the backup Gemini model when it is busy. Other ids are "lite" or "<provider>:<model>".
+ */
+export type ProcessingModel = string;
+
+/** The model that every server offers. Used when the list of models can't be loaded. */
+export const DEFAULT_MODEL: ProcessingModel = "default";
+
+/** The models a student can choose to process a deck, the default first. */
+export function getModels(): Promise<ModelOption[]> {
+  return request<ModelOption[]>("/models");
+}
 
 /**
- * Find the problems with Gemini. force=true runs it again even if the deck was already processed.
- * aiExamples=true also asks Gemini for new practice examples, each based on one slide. A deck
- * processed without them is then processed again.
+ * Find the problems with the chosen model. force=true runs it again even if the deck was already
+ * processed. aiExamples=true also asks the model for new practice examples, each based on one
+ * slide. A deck processed without them is then processed again.
  */
 export function processDocument(
   documentId: string,
@@ -80,7 +91,7 @@ export function processDocument(
 ): Promise<ProblemsResult> {
   const query = new URLSearchParams();
   if (force) query.set("force", "true");
-  if (model !== "default") query.set("model", model);
+  if (model !== DEFAULT_MODEL) query.set("model", model);
   if (aiExamples) query.set("ai_examples", "true");
   const search = query.size > 0 ? `?${query}` : "";
   return request<ProblemsResult>(`/documents/${encodeURIComponent(documentId)}/process${search}`, {
@@ -121,4 +132,9 @@ export function deleteMyDocument(documentId: string): Promise<void> {
 /** Address of one PDF page as a PNG image, ready for an <img src>. */
 export function pageImageUrl(documentId: string, pageNumber: number): string {
   return `${API_URL}/documents/${encodeURIComponent(documentId)}/pages/${pageNumber}/image`;
+}
+
+/** The file formats and limits of an upload. The backend checks them again. */
+export function getUploadLimits(): Promise<UploadLimits> {
+  return request<UploadLimits>("/upload-limits");
 }

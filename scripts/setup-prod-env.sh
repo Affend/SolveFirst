@@ -199,8 +199,13 @@ ask API_PORT "Port to publish the API on" "$(current API_PORT 8000)"
 check_number API_PORT
 ask FORWARDED_ALLOW_IPS "Reverse proxy IPs to trust for X-Forwarded-* headers" \
     "$(current FORWARDED_ALLOW_IPS 127.0.0.1)"
-ask MAX_UPLOAD_MB "Largest upload in MB" "$(current MAX_UPLOAD_MB 30)"
+ask MAX_UPLOAD_MB "Largest upload in MB, for PDF, PPTX and PPT (at most 100)" "$(current MAX_UPLOAD_MB 30)"
 check_number MAX_UPLOAD_MB
+# Gotenberg in compose.prod.yml accepts at most 100 MB (--api-body-limit).
+(( 10#${VALUES[MAX_UPLOAD_MB]} >= 1 && 10#${VALUES[MAX_UPLOAD_MB]} <= 100 )) || die "MAX_UPLOAD_MB must be from 1 to 100."
+ask MAX_PAGES "Most pages (PDF) or slides (PPTX, PPT) in one upload" "$(current MAX_PAGES 150)"
+check_number MAX_PAGES
+(( 10#${VALUES[MAX_PAGES]} >= 1 )) || die "MAX_PAGES must be 1 or more."
 
 [[ "$INTERACTIVE" -eq 1 ]] && echo && echo "Images (built by .github/workflows/docker-images.yml)"
 ask IMAGE_REGISTRY "Registry and owner of the images" "$(current IMAGE_REGISTRY ghcr.io/reynadi531)"
@@ -238,7 +243,7 @@ KEYS_PUBLIC=(
     GEMINI_API_KEY GEMINI_MODEL GEMINI_THINKING_LEVEL GEMINI_FALLBACK_MODEL
     GEMINI_FALLBACK_THINKING_LEVEL GEMINI_TIMEOUT_SECONDS
     FRONTEND_ORIGINS SUPABASE_URL SUPABASE_JWT_SECRET
-    API_BIND API_PORT FORWARDED_ALLOW_IPS MAX_UPLOAD_MB
+    API_BIND API_PORT FORWARDED_ALLOW_IPS MAX_UPLOAD_MB MAX_PAGES
     IMAGE_REGISTRY API_IMAGE_TAG TIDB_IMAGE_TAG
 )
 KEYS_GENERATED=(
