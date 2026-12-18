@@ -1,0 +1,124 @@
+# Gotenberg on its own server, for a production API on another server. Gotenberg converts the
+# PPTX and PPT uploads to PDF (LibreOffice behind an HTTP API). Caddy in front of it gets a
+# Let's Encrypt certificate for GOTENBERG_DOMAIN, so the files travel over HTTPS. Gotenberg
+# asks for basic auth, so only the API can use it.
+#
+# This file needs no checkout of the repository: copy only this file to the server.
+#
+#   1. Point a DNS record (A or AAAA) for GOTENBERG_DOMAIN to this server. Open the ports 80
+#      and 443 (TCP) and 443 (UDP). Caddy needs port 80 to get the certificate.
+#   2. Make the settings file .env.gotenberg next to this file, readable only by you:
+#        umask 077
+#        cat > .env.gotenberg << EOF
+#        GOTENBERG_DOMAIN=convert.example.com
+#        GOTENBERG_USERNAME=solvefirst
+#        GOTENBERG_PASSWORD=$(openssl rand -hex 32)
+#        # Optional: only these addresses may connect, e.g. the API server's public IP.
+#        # GOTENBERG_ALLOWED_IPS=203.0.113.10/32
+#        EOF
+#   3. Start:  docker compose -f compose.gotenberg.yml --env-file .env.gotenberg up -d --wait
+#   4. Stop:   docker compose -f compose.gotenberg.yml --env-file .env.gotenberg down
+#   5. On the API server, use compose.prod.remote-gotenberg.yml (see that file), with the same
+#      GOTENBERG_USERNAME and GOTENBERG_PASSWORD, and GOTENBERG_URL=https://<GOTENBERG_DOMAIN>.
+#
+# Check from the API server. /health needs no credentials. The convert route answers 401
+# without them, which shows that basic auth is on:
+#   curl https://convert.example.com/health
+#   curl -i -X POST https://convert.example.com/forms/libreoffice/convert
+#
+# Caddy passes only the conversion route and /health to Gotenberg, and answers 404 for every
+# other path. Gotenberg has no published port, and its network has no route to the internet.
+# Needs Docker Compose 2.24 or later.
+
+name: solvefirst-gotenberg
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  # Gotenberg has no Alpine image, so this one runs on Debian. The "-libreoffice" tag leaves out
+  # Chromium. The flags turn off what the API does not use: URL downloads, webhooks, and files
+  # that LibreOffice would fetch from links inside a deck.
+  # Keep --api-timeout shorter than CONVERSION_TIMEOUT_SECONDS (default 120 s) on the API server,
+  # and --api-body-limit (and max_size in the Caddyfile below) larger than MAX_UPLOAD_MB.
+  gotenberg:
+    image: gotenberg/gotenberg:9.16.0-libreoffice
+    command:
+      - gotenberg
+      - --api-timeout=110s
+      - --api-body-limit=100MB
+      - --api-disable-download-from
+      - --api-enable-basic-auth
+      - --webhook-disable
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=10
+      - --libreoffice-deny-private-ips
+      - --libreoffice-deny-public-ips
+    environment:
+      GOTENBERG_API_BASIC_AUTH_USERNAME: ${GOTENBERG_USERNAME:?set GOTENBERG_USERNAME in .env.gotenberg}
+      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${GOTENBERG_PASSWORD:?set GOTENBERG_PASSWORD in .env.gotenberg}
+    networks:
+      - converter
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"] # needs no credentials
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+    logging: *logging
+
+  # HTTPS in front of Gotenberg. Caddy gets and renews the certificate itself.
+  caddy:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy-data:/data # the certificates: keep this volume, or Caddy asks for new ones
+      - caddy-config:/config
+    networks:
+      - converter
+      - edge
+    depends_on:
+      gotenberg:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+configs:
+  caddyfile:
+    # Docker Compose fills in the ${...} values from .env.gotenberg. The default for
+    # GOTENBERG_ALLOWED_IPS lets every address connect; basic auth still protects Gotenberg.
+    content: |
+      ${GOTENBERG_DOMAIN:?set GOTENBERG_DOMAIN in .env.gotenberg} {
+      	@outside not remote_ip ${GOTENBERG_ALLOWED_IPS:-0.0.0.0/0 ::/0}
+      	@gotenberg path /forms/libreoffice/convert /health
+
+      	route {
+      		respond @outside 403
+      		request_body {
+      			max_size 100MB
+      		}
+      		reverse_proxy @gotenberg gotenberg:3000
+      		respond 404
+      	}
+      }
+
+networks:
+  # Gotenberg and Caddy only: no route to the internet.
+  converter:
+    internal: true
+  # Caddy: the published ports, and access to Let's Encrypt.
+  edge:
+
+volumes:
+  caddy-data:
+  caddy-config:

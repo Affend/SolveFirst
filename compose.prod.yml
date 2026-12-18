@@ -19,6 +19,9 @@
 # front of it. TiDB, RustFS and Gotenberg are on an internal network without a route to the
 # internet.
 #
+# To run Gotenberg on another server, start compose.gotenberg.yml there, and add
+# compose.prod.remote-gotenberg.yml to every command here (see those files).
+#
 # This is a single-host cluster: one PD, one TiKV, one TiDB. It has no high availability.
 # Back up the volumes pd-data, tikv-data and rustfs-data.
 

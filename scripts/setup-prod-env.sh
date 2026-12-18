@@ -207,6 +207,24 @@ ask MAX_PAGES "Most pages (PDF) or slides (PPTX, PPT) in one upload" "$(current 
 check_number MAX_PAGES
 (( 10#${VALUES[MAX_PAGES]} >= 1 )) || die "MAX_PAGES must be 1 or more."
 
+[[ "$INTERACTIVE" -eq 1 ]] && echo && echo "Gotenberg on another server (optional, see compose.gotenberg.yml)"
+ask GOTENBERG_URL "Gotenberg address, e.g. https://convert.example.com (empty = the local container)" \
+    "$(current GOTENBERG_URL)"
+if [[ -n "${VALUES[GOTENBERG_URL]}" ]]; then
+    [[ "${VALUES[GOTENBERG_URL]}" =~ ^https://[^/]+$ ]] \
+        || die "GOTENBERG_URL must look like https://convert.example.com (no path, no / at the end)."
+    ask GOTENBERG_USERNAME "Gotenberg username (the same as in .env.gotenberg)" \
+        "$(current GOTENBERG_USERNAME solvefirst)"
+    require GOTENBERG_USERNAME
+    [[ "${VALUES[GOTENBERG_USERNAME]}" != *:* ]] || die "GOTENBERG_USERNAME must not contain a colon."
+    ask GOTENBERG_PASSWORD "Gotenberg password (the same as in .env.gotenberg)" \
+        "$(current GOTENBERG_PASSWORD)" secret
+    require GOTENBERG_PASSWORD
+else
+    VALUES[GOTENBERG_USERNAME]=""
+    VALUES[GOTENBERG_PASSWORD]=""
+fi
+
 [[ "$INTERACTIVE" -eq 1 ]] && echo && echo "Images (built by .github/workflows/docker-images.yml)"
 ask IMAGE_REGISTRY "Registry and owner of the images" "$(current IMAGE_REGISTRY ghcr.io/reynadi531)"
 [[ "${VALUES[IMAGE_REGISTRY]}" =~ ^[a-z0-9._:/-]+$ ]] \
@@ -244,6 +262,7 @@ KEYS_PUBLIC=(
     GEMINI_FALLBACK_THINKING_LEVEL GEMINI_TIMEOUT_SECONDS
     FRONTEND_ORIGINS SUPABASE_URL SUPABASE_JWT_SECRET
     API_BIND API_PORT FORWARDED_ALLOW_IPS MAX_UPLOAD_MB MAX_PAGES
+    GOTENBERG_URL GOTENBERG_USERNAME GOTENBERG_PASSWORD
     IMAGE_REGISTRY API_IMAGE_TAG TIDB_IMAGE_TAG
 )
 KEYS_GENERATED=(
@@ -286,8 +305,15 @@ if [[ ${#GENERATED[@]} -gt 0 ]]; then
 fi
 
 # --- Check the file with Docker Compose ------------------------------------------------------
+# With a Gotenberg on another server, every command also needs compose.prod.remote-gotenberg.yml.
+COMPOSE_FILES=(compose.prod.yml)
+[[ -n "${VALUES[GOTENBERG_URL]}" ]] && COMPOSE_FILES+=(compose.prod.remote-gotenberg.yml)
+COMPOSE_ARGS=()
+for file in "${COMPOSE_FILES[@]}"; do
+    COMPOSE_ARGS+=(-f "$ROOT/$file")
+done
 if command -v docker > /dev/null && docker compose version > /dev/null 2>&1; then
-    if docker compose -f "$ROOT/compose.prod.yml" --env-file "$OUTPUT" config -q; then
+    if docker compose "${COMPOSE_ARGS[@]}" --env-file "$OUTPUT" config -q; then
         echo "docker compose accepts the settings."
     else
         die "docker compose does not accept the settings. Read the message above."
@@ -300,9 +326,9 @@ cat << EOF
 
 Next steps:
   1. Get the prebuilt images:
-       docker compose -f compose.prod.yml --env-file ${OUTPUT#"$ROOT/"} pull
+       docker compose ${COMPOSE_FILES[*]/#/-f } --env-file ${OUTPUT#"$ROOT/"} pull
   2. Start the stack:
-       docker compose -f compose.prod.yml --env-file ${OUTPUT#"$ROOT/"} up -d --wait
+       docker compose ${COMPOSE_FILES[*]/#/-f } --env-file ${OUTPUT#"$ROOT/"} up -d --wait --remove-orphans
   3. Check the API:
        curl http://${VALUES[API_BIND]/0.0.0.0/127.0.0.1}:${VALUES[API_PORT]}/health
   4. Put a reverse proxy with TLS in front of port ${VALUES[API_PORT]}.

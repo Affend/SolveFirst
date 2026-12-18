@@ -220,6 +220,8 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `frontend/public/sample-decks/` | The sample deck PDFs |
 | `tests/` | The backend tests (pytest) |
 | `compose.dev.yml` | Local TiDB, RustFS and Gotenberg for development |
+| `compose.gotenberg.yml` | Gotenberg with Caddy (HTTPS) and basic auth, for a separate server |
+| `compose.prod.remote-gotenberg.yml` | Adds to `compose.prod.yml`: use that separate Gotenberg server |
 | `compose.prod.yml`, `compose.prod.build.yml` | The production stack, and an optional local image build |
 | `docker/` | The Dockerfiles and the TiDB and RustFS configuration |
 | `scripts/setup-prod-env.sh` | Makes the production settings file |
@@ -316,6 +318,7 @@ Use placeholders like the ones below. Never commit `.env` or real values.
 | `SUPABASE_JWT_SECRET` | no | Only for Supabase projects that sign tokens with the legacy HS256 secret |
 | `FRONTEND_ORIGINS` | no | Web app addresses for CORS. Default `http://localhost:5173,http://127.0.0.1:5173`. |
 | `GOTENBERG_URL` | no | `http://localhost:3000` for the Gotenberg from `compose.dev.yml`. Empty = PDF uploads only. |
+| `GOTENBERG_USERNAME`, `GOTENBERG_PASSWORD` | no | Basic auth for a Gotenberg on another server (`compose.gotenberg.yml`). Set both or neither. |
 | `MAX_UPLOAD_MB` | no | Default `30`. The same for PDF, PPTX and PPT. |
 | `MAX_PAGES` | no | Default `150`. Pages of a PDF, or slides of a PPTX or PPT file. |
 | `CONVERSION_TIMEOUT_SECONDS` | no | Default `120`. Keep Gotenberg's `--api-timeout` shorter. |
@@ -365,6 +368,24 @@ Warning: `down -v` deletes the database and all uploaded PDFs. Back up the volum
 
 Warning: TiDB sets its passwords only on the first start of a new cluster. Do not change them in
 `.env.production` afterwards. Change them in TiDB with `ALTER USER` first.
+
+### Gotenberg on another server
+
+LibreOffice uses much memory and CPU. To keep it off the API server, run
+[`compose.gotenberg.yml`](compose.gotenberg.yml) on a second server. Caddy in front of Gotenberg
+gets a Let's Encrypt certificate, and Gotenberg asks for basic auth.
+
+1. On the Gotenberg server, copy `compose.gotenberg.yml`, make `.env.gotenberg` and start the
+   stack. The comments at the top of the file give the commands.
+2. On the API server, run `scripts/setup-prod-env.sh` again. Give the Gotenberg address
+   (`https://<domain>`), username and password.
+3. On the API server, add `compose.prod.remote-gotenberg.yml` to every command:
+
+   ```bash
+   docker compose -f compose.prod.yml -f compose.prod.remote-gotenberg.yml --env-file .env.production up -d --wait --remove-orphans
+   ```
+
+   `--remove-orphans` stops the local Gotenberg container.
 
 ### Other deploy options
 

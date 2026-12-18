@@ -23,6 +23,11 @@ services:
       # Render's Python service cannot run LibreOffice itself. Empty = PDF uploads only.
       - key: GOTENBERG_URL
         sync: false
+      # The basic auth of that Gotenberg server, e.g. compose.gotenberg.yml. Set both or neither.
+      - key: GOTENBERG_USERNAME
+        sync: false
+      - key: GOTENBERG_PASSWORD
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

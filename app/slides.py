@@ -114,6 +114,9 @@ def convert_to_pdf(data: bytes, file_type: str) -> bytes:
                 "nativeReduceImageResolution": "true",
                 "nativeMaxImageResolution": str(IMAGE_DPI),
             },
+            headers=urllib3.make_headers(basic_auth=settings.gotenberg_basic_auth)
+            if settings.gotenberg_basic_auth
+            else None,
             timeout=urllib3.Timeout(connect=5, read=settings.conversion_timeout_seconds),
             preload_content=False,
         )
@@ -128,6 +131,9 @@ def convert_to_pdf(data: bytes, file_type: str) -> bytes:
             503, "The PowerPoint converter is unreachable. Try again later, or upload the slides as a PDF."
         )
 
+    if response.status == 401:  # basic auth is on, and the credentials are missing or wrong
+        logger.error("Gotenberg refused the credentials. Check GOTENBERG_USERNAME and GOTENBERG_PASSWORD.")
+        raise ConversionError(502, "The PowerPoint conversion failed. Try again, or upload the slides as a PDF.")
     if response.status == 413:  # Gotenberg's --api-body-limit is lower than MAX_UPLOAD_MB
         logger.error("Gotenberg refused the file as too large. Raise its --api-body-limit.")
         raise ConversionError(413, "This file is too large for the PowerPoint converter. Upload the slides as a PDF.")
