@@ -5,6 +5,7 @@ python-multipart==0.0.34   # lets FastAPI receive file uploads
 
 # AI
 google-genai==3.6.1
+openai==3.73.0   # OpenAI-compatible endpoints (OPENAI_COMPAT_PROVIDERS)
 
 # Database (TiDB Cloud is MySQL compatible)
 sqlalchemy==2.1.9

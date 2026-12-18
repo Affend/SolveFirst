@@ -26,10 +26,13 @@ NO_PROBLEMS_WITH_AI_EXAMPLES_MESSAGE = (
     "SolveFirst only writes practice examples for slides that teach a concept or a method."
 )
 
-# The longest a processing can take: the main model and the fallback model can each wait
-# GEMINI_TIMEOUT_SECONDS, plus time to read the PDF and save the result. A start older than this
-# is from a server that stopped while it was processing, so the deck is not processing any more.
-MAX_PROCESSING_TIME = timedelta(seconds=2 * settings.gemini_timeout_seconds + 120)
+# The longest a processing can take: two calls can each wait their timeout (the Gemini main
+# and fallback models, or an OpenAI-compatible call and its one retry), plus time to read the
+# PDF and save the result. A start older than this is from a server that stopped while it was
+# processing, so the deck is not processing any more.
+MAX_PROCESSING_TIME = timedelta(
+    seconds=2 * max(settings.gemini_timeout_seconds, settings.openai_compat_timeout_seconds) + 120
+)
 
 
 def processing_since(document: Document) -> datetime | None:

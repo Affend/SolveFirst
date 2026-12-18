@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 import app.gemini as gemini
+from app.ai_errors import AIAuthError, AIBusyError, AIQuotaError, AITimeoutError
 from app.config import _thinking_level
 
 EMPTY_ANSWER = SimpleNamespace(output_text='{"problems": []}')
@@ -102,7 +103,7 @@ def test_fallback_is_used_when_main_model_is_busy_or_out_of_quota(monkeypatch, s
 def test_no_fallback_after_a_timeout(monkeypatch):
     use_settings(monkeypatch, gemini_model="main", gemini_fallback_model="backup")
     calls = fake_gemini(monkeypatch, {"main": TimeoutError(), "backup": EMPTY_ANSWER})
-    with pytest.raises(gemini.GeminiTimeoutError):
+    with pytest.raises(AITimeoutError):
         gemini.extract_problems(b"%PDF-test", ["page one"])
     assert [call["model"] for call in calls] == ["main"]
 
@@ -110,7 +111,7 @@ def test_no_fallback_after_a_timeout(monkeypatch):
 def test_no_fallback_when_the_api_key_is_rejected(monkeypatch):
     use_settings(monkeypatch, gemini_model="main", gemini_fallback_model="backup")
     calls = fake_gemini(monkeypatch, {"main": FakeApiError(401), "backup": EMPTY_ANSWER})
-    with pytest.raises(gemini.GeminiAuthError):
+    with pytest.raises(AIAuthError):
         gemini.extract_problems(b"%PDF-test", ["page one"])
     assert [call["model"] for call in calls] == ["main"]
 
@@ -118,7 +119,7 @@ def test_no_fallback_when_the_api_key_is_rejected(monkeypatch):
 def test_busy_error_is_shown_when_no_fallback_is_set(monkeypatch):
     use_settings(monkeypatch, gemini_model="main", gemini_fallback_model=None)
     calls = fake_gemini(monkeypatch, {"main": FakeApiError(503)})
-    with pytest.raises(gemini.GeminiBusyError):
+    with pytest.raises(AIBusyError):
         gemini.extract_problems(b"%PDF-test", ["page one"])
     assert len(calls) == 1
 
@@ -126,7 +127,7 @@ def test_busy_error_is_shown_when_no_fallback_is_set(monkeypatch):
 def test_fallback_error_is_shown_when_both_models_fail(monkeypatch):
     use_settings(monkeypatch, gemini_model="main", gemini_fallback_model="backup")
     fake_gemini(monkeypatch, {"main": FakeApiError(503), "backup": FakeApiError(429)})
-    with pytest.raises(gemini.GeminiQuotaError):
+    with pytest.raises(AIQuotaError):
         gemini.extract_problems(b"%PDF-test", ["page one"])
 
 
@@ -151,6 +152,6 @@ def test_lite_goes_straight_to_the_fallback_model(monkeypatch):
 def test_lite_does_not_retry_with_the_main_model(monkeypatch):
     use_settings(monkeypatch, gemini_model="main", gemini_fallback_model="backup")
     calls = fake_gemini(monkeypatch, {"main": EMPTY_ANSWER, "backup": FakeApiError(503)})
-    with pytest.raises(gemini.GeminiBusyError):
+    with pytest.raises(AIBusyError):
         gemini.extract_problems(b"%PDF-test", ["page one"], use_lite=True)
     assert [call["model"] for call in calls] == ["backup"]

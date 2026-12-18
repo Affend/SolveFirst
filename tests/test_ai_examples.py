@@ -104,7 +104,7 @@ def gemini_answers(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "stored_pdf_path", lambda document: pdf)
     calls = []
 
-    def fake_extract(pdf_bytes, page_texts, use_lite=False, ai_examples=False):
+    def fake_extract(pdf_bytes, page_texts, model="default", ai_examples=False):
         calls.append(ai_examples)
         answer = {"problems": [problem("From the slides", 3)]}
         if ai_examples:

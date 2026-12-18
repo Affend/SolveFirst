@@ -73,3 +73,12 @@ export interface SampleDeck {
   ready: boolean; // the result is stored, so the guide opens at once
   processing_started_at: string | null; // ISO time (UTC) while Gemini works on the deck
 }
+
+// A model the student can choose in the upload dialog, from GET /models.
+export interface ModelOption {
+  id: string; // "default", "lite" or "<provider>:<model>"; sent as ?model= to process a deck
+  name: string; // e.g. "Gemini 3.5 Flash" or "openai/gpt-5-mini"
+  detail: string; // one line under the name
+  note: string; // what happens when the model fails
+  is_default: boolean;
+}

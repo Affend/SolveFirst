@@ -179,6 +179,13 @@ services:
       SEED_SAMPLE_DECKS: ${SEED_SAMPLE_DECKS:-true}
       # The reverse proxies whose X-Forwarded-* headers uvicorn trusts.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    # Optional: more models from OpenAI-compatible endpoints. Put OPENAI_COMPAT_PROVIDERS and the
+    # OPENAI_COMPAT_<NAME>_* variables (see .env.example) in this file. Without the file the API
+    # offers only the Gemini models. A separate file, so that the API container never gets the
+    # TiDB and RustFS secrets of .env.production. Needs Docker Compose 2.24 or later.
+    env_file:
+      - path: .env.openai-compat
+        required: false
     volumes:
       - api-uploads:/app/uploads # only a cache of the PDFs in RustFS
     networks:

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import app.main as main
-from app.gemini import GeminiBusyError
+from app.ai_errors import AIBusyError
 from app.main import app
 from app.models import Document, Page, Problem, utc_now
 from app.schemas import ExtractionResult
@@ -50,7 +50,7 @@ def test_the_start_is_saved_while_gemini_works_and_cleared_after(db, pdf, monkey
     document_id = add_deck(db)
     seen = []
 
-    def fake_extract(pdf_bytes, page_texts, use_lite=False, ai_examples=False):
+    def fake_extract(pdf_bytes, page_texts, model="default", ai_examples=False):
         seen.append(started_at(db, document_id))
         return ExtractionResult.model_validate({"problems": []}), "main"
 
@@ -68,7 +68,7 @@ def test_the_start_is_cleared_when_gemini_fails(db, pdf, monkeypatch):
     document_id = add_deck(db)
 
     def failing_extract(*args, **kwargs):
-        raise GeminiBusyError()
+        raise AIBusyError()
 
     monkeypatch.setattr(main, "extract_problems", failing_extract)
     response = TestClient(app).post(f"/documents/{document_id}/process")

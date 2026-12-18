@@ -33,13 +33,15 @@ Built by **Team Four Horsemen** (Telkom University, Computer Engineering) for **
 - **AI-derived steps are labeled.** A step that the slides do not show points to the slide that
   explains its method: its button reads **Method on page N**, and it shows the quote from that page.
 - **Optional AI practice examples.** The upload dialog has an **Add AI practice examples** switch.
-  When it is on, Gemini also writes up to 8 new practice problems, each based on one slide. These
+  When it is on, the model also writes up to 8 new practice problems, each based on one slide. These
   problems are **AI-generated, not from the slides**. They carry an **AI-made** label, and all of
   their steps are AI-derived.
-- **Model choice and backup model.** The upload dialog offers the default model or Flash-Lite. With
-  the default model, the backend tries `GEMINI_MODEL` first. If Gemini answers 500/503 (overloaded)
-  or 429 (quota used up), it sends the same deck once to `GEMINI_FALLBACK_MODEL`. The problem list
-  shows **Found with …** with the model name.
+- **Model choice and backup model.** The upload dialog shows the models from `GET /models`: the
+  default Gemini model, the backup Gemini model (when `GEMINI_FALLBACK_MODEL` is set), and the
+  models of each OpenAI-compatible endpoint in `OPENAI_COMPAT_PROVIDERS`. With the default model,
+  the backend tries `GEMINI_MODEL` first. If Gemini answers 500/503 (overloaded) or 429 (quota used
+  up), it sends the same deck once to `GEMINI_FALLBACK_MODEL`. The other models run alone. The
+  problem list shows **Found with …** with the model name.
 - **Find problems again.** This button processes a deck again and replaces the stored result. If
   Gemini fails, the old result stays.
 - **Shared processing timer.** Processing takes 1–3 minutes. The backend saves when it starts, so
@@ -68,7 +70,8 @@ Built by **Team Four Horsemen** (Telkom University, Computer Engineering) for **
    as a PNG image from the backend.
 
 `{id}` is a random public id of 22 characters, not a counting number. The model names always come
-from the environment (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`). The code does not contain them.
+from the environment (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `OPENAI_COMPAT_*`). The code does
+not contain them.
 
 | Method | Path | Who can call it | What it does |
 |---|---|---|---|
@@ -76,10 +79,11 @@ from the environment (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`). The code does no
 | `GET` | `/me` | signed-in user | Returns the user from the Supabase access token. |
 | `GET` | `/me/documents` | signed-in user | Lists the user's study guides, newest first. |
 | `DELETE` | `/me/documents/{id}` | signed-in user | Removes a deck from the user's study guides (see [Privacy](#privacy-and-data-storage)). |
+| `GET` | `/models` | anyone | Lists the models a student can choose, the default first. |
 | `GET` | `/samples` | anyone | Lists the demo samples, and whether each one is ready. |
 | `POST` | `/samples/{file}/open` | anyone | Opens a sample deck. Stores and processes it first if it is not ready. |
 | `POST` | `/documents` | anyone (guest or signed in) | Uploads a PDF. |
-| `POST` | `/documents/{id}/process` | anyone with the id | Finds the problems. Options: `force=true` (process again), `model=default\|lite`, `ai_examples=true`. |
+| `POST` | `/documents/{id}/process` | anyone with the id | Finds the problems. Options: `force=true` (process again), `model=<id from GET /models>` (`default`, `lite` or `<provider>:<model>`), `ai_examples=true`. |
 | `GET` | `/documents/{id}/problems` | anyone with the id | Returns the stored problems and steps. |
 | `GET` | `/documents/{id}/pages/{n}/image` | anyone with the id | Returns one page as a PNG image. |
 
@@ -134,6 +138,10 @@ deletes it.
 `store=False`, which asks Gemini not to store the interaction. The Gemini API terms for your plan
 still apply.
 
+**OpenAI-compatible endpoints:** when a student chooses one of these models, the backend sends the
+page text to that endpoint. It also sends the PDF when `OPENAI_COMPAT_<NAME>_SEND_PDF=true`. The
+terms of that provider apply.
+
 **Logs:** the backend logs the Supabase user id and the internal document number for an upload, a
 processing or a deletion. It does not log file contents, tokens or keys.
 
@@ -142,7 +150,8 @@ processing or a deletion. It does not log file contents, tokens or keys.
 - **Frontend:** React, Vite, TypeScript, TanStack Router, Tailwind CSS, KaTeX, Supabase JS. Bun
   installs the packages, and moon runs the tasks.
 - **Backend:** Python 3.12, FastAPI, PyMuPDF, SQLAlchemy, boto3, PyJWT.
-- **AI:** Google Gemini through the Interactions API (model names from the environment).
+- **AI:** Google Gemini through the Interactions API, and optional OpenAI-compatible endpoints
+  through Chat Completions (OpenAI Python SDK). The model names come from the environment.
 - **Data:** TiDB (MySQL protocol) and an S3-compatible bucket (RustFS in Docker, or AWS S3).
 - **Production:** Docker Compose on one server, with Alpine images for every service.
 
@@ -151,13 +160,16 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `app/main.py` | The endpoints, CORS and the error handlers |
 | `app/config.py` | Reads the settings from the environment or `.env` |
 | `app/auth.py` | Checks the Supabase access token |
-| `app/gemini.py` | The fixed instruction, the Gemini call and the backup model |
+| `app/ai.py` | The models a student can choose, and the call to the chosen model |
+| `app/prompt.py` | The fixed instruction that every model gets |
+| `app/gemini.py` | The Gemini call and the backup model |
+| `app/openai_compat.py` | The call to an OpenAI-compatible endpoint |
 | `app/quote_check.py` | The four-step quote check |
 | `app/pdf_text.py` | Checks the PDF, extracts the text, renders a page as PNG |
 | `app/pdf_store.py` | Saves and loads the PDFs in the S3 bucket |
 | `app/models.py`, `app/schemas.py` | The database tables and the JSON shapes |
 | `app/samples.py` | Stores and processes the sample decks, and the command that marks demo samples |
-| `app/processing.py` | Saves Gemini's answer as problems and steps, and tracks a running processing |
+| `app/processing.py` | Saves the model's answer as problems and steps, and tracks a running processing |
 | `frontend/src/routes/` | The pages: landing, sign-in, dashboard, study guides, sample decks, problem list, worked solution |
 | `frontend/src/components/` | The upload dialog, the slide panel, the math, the shared layouts |
 | `frontend/src/api.ts` | Every call from the web app to the backend |
@@ -244,6 +256,15 @@ Use placeholders like the ones below. Never commit `.env` or real values.
 | `GEMINI_FALLBACK_MODEL` | no | `<backup-model-name>`. Empty = no backup model. |
 | `GEMINI_THINKING_LEVEL`, `GEMINI_FALLBACK_THINKING_LEVEL` | no | `minimal`, `low`, `medium`, `high` or `xhigh`. Lite models need `high` to write out the formulas. |
 | `GEMINI_TIMEOUT_SECONDS` | no | Default `180` |
+| `OPENAI_COMPAT_PROVIDERS` | no | Names of OpenAI-compatible endpoints, comma-separated, e.g. `openrouter,ollama`. Empty = Gemini only. |
+| `OPENAI_COMPAT_<NAME>_BASE_URL` | for each name | `<base-url>`, e.g. `https://openrouter.ai/api/v1` or `http://localhost:11434/v1`. `<NAME>` is the name in capitals, with `-` as `_`. |
+| `OPENAI_COMPAT_<NAME>_MODELS` | for each name | `<model-a>,<model-b>`. Each model is a choice in the upload dialog. |
+| `OPENAI_COMPAT_<NAME>_API_KEY` | no | `<api-key>`. Empty for a local server that needs no key. |
+| `OPENAI_COMPAT_<NAME>_LABEL` | no | The provider name that the student sees. Default: the name. |
+| `OPENAI_COMPAT_<NAME>_SEND_PDF` | no | Default `false`: the model gets only the page text. Set `true` only for models that read PDF files. |
+| `OPENAI_COMPAT_<NAME>_JSON_MODE` | no | `json_schema` (default) or `json_object`. Use `json_object` when the server refuses JSON schemas. |
+| `OPENAI_COMPAT_<NAME>_REASONING_EFFORT` | no | Sent as `reasoning_effort`, e.g. `high`. Empty = the model's default. |
+| `OPENAI_COMPAT_TIMEOUT_SECONDS` | no | Default `180`. Applies to every OpenAI-compatible endpoint. |
 | `TIDB_HOST`, `TIDB_PORT`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_DATABASE` | yes | `<tidb-host>`, `4000`, `<tidb-user>`, `<tidb-password>`, `<database>` |
 | `TIDB_SSL` | no | Default `true`. Set `false` for the local TiDB from `compose.dev.yml`. |
 | `TIDB_CA_PATH` | no | Empty = the certificates from the `certifi` package |
@@ -282,6 +303,10 @@ Registry, so the server only pulls them.
    docker compose -f compose.prod.yml --env-file .env.production pull
    docker compose -f compose.prod.yml --env-file .env.production up -d --wait
    ```
+
+   To offer models from OpenAI-compatible endpoints, put the `OPENAI_COMPAT_*` variables in
+   `.env.openai-compat` next to `compose.prod.yml` before you start the stack. The API container
+   reads this file only. Without the file, the API offers only the Gemini models.
 
 3. Put a reverse proxy with TLS (for example Caddy) in front of `127.0.0.1:8000`.
 

@@ -58,6 +58,9 @@ services:
         sync: false
       - key: GEMINI_FALLBACK_THINKING_LEVEL
         sync: false
+      # Optional: more models from OpenAI-compatible endpoints. Their variable names depend on the
+      # endpoint names, so add them in the Environment tab: OPENAI_COMPAT_PROVIDERS, then
+      # OPENAI_COMPAT_<NAME>_BASE_URL, _MODELS and the optional ones (see .env.example).
 
   # The React web app, built once and served as static files.
   - type: web

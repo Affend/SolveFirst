@@ -197,6 +197,16 @@ class ProblemsResponse(BaseModel):
     processing_started_at: datetime | None = None  # set while the deck is being processed again
 
 
+class ModelOut(BaseModel):
+    """One model a student can choose in the upload dialog (GET /models)."""
+
+    id: str  # "default", "lite" or "<provider>:<model>"; sent back as ?model= to process a deck
+    name: str
+    detail: str
+    note: str  # what happens when the model fails
+    is_default: bool
+
+
 class SampleOut(BaseModel):
     # None for a deck in SAMPLE_DECKS_DIR that is not stored yet: POST /samples/{file}/open stores it.
     document_id: str | None

@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { Dialog, Switch } from "radix-ui";
 import { cn } from "cn";
-import { processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
+import { DEFAULT_MODEL, processDocument, toApiError, uploadDocument, type ProcessingModel } from "../api";
+import type { ModelOption } from "../types";
+import { useModels } from "../useModels";
 import { startProcessing } from "../processingJobs";
 import { getAccessToken } from "../supabase";
 import { ElapsedTime } from "./ElapsedTime";
@@ -28,16 +30,6 @@ type Step =
   | { name: "working"; file: File; uploading: boolean; startedAt: number }
   // documentId is set when the upload worked but processing failed, so "Try again" skips the upload.
   | { name: "error"; file: File; message: string; documentId: string | null };
-
-const MODELS: { value: ProcessingModel; name: string; detail: string; isDefault?: boolean }[] = [
-  {
-    value: "default",
-    name: "Gemini 3.5 Flash",
-    detail: "Default model for extracting problems and structuring solutions.",
-    isDefault: true,
-  },
-  { value: "lite", name: "Gemini Flash-Lite", detail: "Use Flash-Lite to process this PDF directly." },
-];
 
 const dialogTitle = "text-[23px] leading-[1.25] font-bold tracking-[-0.022em] text-db-text";
 const dialogText = "text-[14px] leading-[1.5] text-db-muted";
@@ -105,7 +97,10 @@ interface StepsProps {
 }
 
 function UploadSteps({ step, setStep, onDone }: StepsProps) {
-  const [model, setModel] = useState<ProcessingModel>("default");
+  const models = useModels(); // starts to load when the dialog opens, so it is ready at the model step
+  const [pickedModel, setModel] = useState<ProcessingModel>(DEFAULT_MODEL);
+  // A list that loaded again can lack the picked model: the default model is always there.
+  const model = models.some((option) => option.id === pickedModel) ? pickedModel : DEFAULT_MODEL;
   const [aiExamples, setAiExamples] = useState(false); // also write AI practice examples
   const navigate = useNavigate();
 
@@ -150,6 +145,7 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
       return (
         <ModelStep
           file={step.file}
+          models={models}
           model={model}
           onModelChange={setModel}
           aiExamples={aiExamples}
@@ -278,6 +274,7 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
 
 interface ModelStepProps {
   file: File;
+  models: ModelOption[];
   model: ProcessingModel;
   onModelChange: (model: ProcessingModel) => void;
   aiExamples: boolean;
@@ -288,6 +285,7 @@ interface ModelStepProps {
 
 function ModelStep({
   file,
+  models,
   model,
   onModelChange,
   aiExamples,
@@ -298,22 +296,23 @@ function ModelStep({
   const groupName = useId();
   const switchId = useId();
   const switchDetailId = useId();
+  const chosen = models.find((option) => option.id === model) ?? models[0];
 
   return (
     <>
       <DialogHeading>Choose a processing model</DialogHeading>
       <Dialog.Description className={dialogText}>
-        Select the Gemini model that will turn your lecture PDF into a study guide.
+        Select the model that will turn your lecture PDF into a study guide.
       </Dialog.Description>
       <SelectedFile file={file} status="PDF selected" />
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-[13px] font-semibold">Processing model</legend>
-        {MODELS.map((option) => {
-          const checked = option.value === model;
+        {models.map((option) => {
+          const checked = option.id === chosen.id;
           const Icon = checked ? CircleDot : Circle;
           return (
             <label
-              key={option.value}
+              key={option.id}
               className={cn(
                 "flex cursor-pointer items-center gap-[11px] rounded-lg border p-3 transition-[border-color,background-color] duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-db-accent motion-reduce:transition-none",
                 checked ? "border-[#9c7af4] bg-db-tile" : "border-[#38304a] bg-db-surface hover:border-db-line-hover",
@@ -322,9 +321,9 @@ function ModelStep({
               <input
                 type="radio"
                 name={groupName}
-                value={option.value}
+                value={option.id}
                 checked={checked}
-                onChange={() => onModelChange(option.value)}
+                onChange={() => onModelChange(option.id)}
                 className="sr-only"
               />
               <Icon
@@ -333,10 +332,10 @@ function ModelStep({
                 className={cn("flex-none", checked ? "text-db-accent" : "text-db-muted")}
               />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-[14px] font-semibold">{option.name}</span>
+                <span className="text-[14px] font-semibold [overflow-wrap:anywhere]">{option.name}</span>
                 <span className="text-[12px] leading-[1.45] text-db-muted">{option.detail}</span>
               </span>
-              {option.isDefault && (
+              {option.is_default && (
                 <span className="flex-none rounded-[5px] bg-[#42315e] px-[7px] py-1 text-[11px] font-semibold text-[#e2d5ff]">
                   Default
                 </span>
@@ -361,7 +360,7 @@ function ModelStep({
             Add AI practice examples
           </label>
           <span id={switchDetailId} className="text-[12px] leading-[1.45] text-db-muted">
-            Gemini also writes new examples, each based on a slide that teaches a concept or method. They are
+            The model also writes new examples, each based on a slide that teaches a concept or method. They are
             labeled AI-made and link to their slide.
           </span>
         </span>
@@ -375,14 +374,12 @@ function ModelStep({
           <Switch.Thumb className="block size-4 rounded-full bg-[#cfc8e0] transition-transform duration-150 data-[state=checked]:translate-x-4 data-[state=checked]:bg-white motion-reduce:transition-none" />
         </Switch.Root>
       </div>
-      <p className={quietNote}>
-        <Info size={15} aria-hidden="true" />
-        <span>
-          {model === "default"
-            ? "If Gemini 3.5 Flash fails, SolveFirst retries with Flash-Lite."
-            : "Flash-Lite runs alone. If it fails, try again or choose Gemini 3.5 Flash."}
-        </span>
-      </p>
+      {chosen.note && (
+        <p className={quietNote}>
+          <Info size={15} aria-hidden="true" />
+          <span>{chosen.note}</span>
+        </p>
+      )}
       <div className="flex items-center justify-between gap-4 pt-0.5">
         <button type="button" className={cn(textLink, "cursor-pointer")} onClick={onBack}>
           <ArrowLeft size={15} aria-hidden="true" />

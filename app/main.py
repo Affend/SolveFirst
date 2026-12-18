@@ -18,7 +18,6 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
@@ -31,7 +30,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import CurrentUser, optional_user, require_user
 from app.config import settings
 from app.database import Base, engine, get_db
-from app.gemini import GeminiError, extract_problems
+from app.ai import available_models, extract_problems, is_available
+from app.ai_errors import AIError
 from app.models import (
     Document,
     Page,
@@ -67,6 +67,7 @@ from app.samples import (
 )
 from app.schemas import (
     MeOut,
+    ModelOut,
     MyDocumentOut,
     ProblemOut,
     ProblemsResponse,
@@ -171,8 +172,8 @@ async def storage_unreachable(request: Request, exc: Exception):
     )
 
 
-@app.exception_handler(GeminiError)
-async def gemini_failed(request: Request, exc: GeminiError):
+@app.exception_handler(AIError)
+async def ai_failed(request: Request, exc: AIError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
@@ -349,6 +350,15 @@ def sample_out(filename: str, document: Document | None) -> SampleOut:
     )
 
 
+@app.get("/models", response_model=list[ModelOut], tags=["documents"])
+def list_models():
+    """The models a student can choose to process a deck, the default first.
+
+    "default" and "lite" are the Gemini models (GEMINI_MODEL, GEMINI_FALLBACK_MODEL). The others
+    come from the OpenAI-compatible endpoints in OPENAI_COMPAT_PROVIDERS, as "<provider>:<model>"."""
+    return [ModelOut(**vars(choice)) for choice in available_models()]
+
+
 @app.get("/samples", response_model=list[SampleOut], tags=["samples"])
 def list_samples(db: Session = Depends(get_db)):
     """The demo samples: every PDF in SAMPLE_DECKS_DIR, and other decks marked as samples.
@@ -398,7 +408,7 @@ def open_sample(file_name: str, db: Session = Depends(get_db)):
     document_id = document.public_id
     cached = document.status == "processed"
     if not cached:
-        process_sample(db, document_id, pdf_bytes)  # raises GeminiError when Gemini fails
+        process_sample(db, document_id, pdf_bytes)  # raises AIError when Gemini fails
     document = get_document_or_404(db, document_id)
     if document.status != "processed":  # the deck was deleted while another request processed it
         raise HTTPException(status_code=409, detail="This sample isn't ready. Try again.")
@@ -482,10 +492,12 @@ def process_document(
         description="Find the problems again even if this deck was already processed "
         "(for example with a newer GEMINI_MODEL). Replaces the stored result and uses Gemini quota.",
     ),
-    model: Literal["default", "lite"] = Query(
+    model: str = Query(
         "default",
-        description="default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup when it is busy. "
-        "lite: GEMINI_FALLBACK_MODEL only.",
+        max_length=300,
+        description="An id from GET /models. default: GEMINI_MODEL, with GEMINI_FALLBACK_MODEL as backup "
+        "when it is busy. lite: GEMINI_FALLBACK_MODEL only. <provider>:<model>: a model of an "
+        "OpenAI-compatible endpoint from OPENAI_COMPAT_PROVIDERS.",
     ),
     ai_examples: bool = Query(
         False,
@@ -510,10 +522,9 @@ def process_document(
     if document.is_sample:
         raise HTTPException(status_code=409, detail="Samples are stored results and can't be re-processed.")
 
-    use_lite = model == "lite"
-    if use_lite and not settings.gemini_fallback_model:
+    if not is_available(model):
         raise HTTPException(
-            status_code=400, detail="Flash-Lite isn't available on this server. Choose the default model."
+            status_code=400, detail="This model isn't available on this server. Choose another model."
         )
 
     page_texts = [page.text for page in document.pages]
@@ -537,10 +548,8 @@ def process_document(
     # Gemini can take a minute. Give the database connection back to the pool while we wait.
     db.close()
     try:
-        # Raises GeminiError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
-        extraction, model_used = extract_problems(
-            pdf_bytes, page_texts, use_lite=use_lite, ai_examples=ai_examples
-        )
+        # Raises AIError on failure. model_used is GEMINI_FALLBACK_MODEL if the main model was busy.
+        extraction, model_used = extract_problems(pdf_bytes, page_texts, model=model, ai_examples=ai_examples)
         problems = build_problem_rows(extraction, page_texts)
     except Exception:
         end_processing(db, document_id, started_at)

@@ -104,11 +104,11 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
     return () => clearTimeout(timer);
   }, [polls, data, onReload]);
 
-  /** Ask Gemini again (e.g. after switching to a stronger model). The old result stays if it fails. */
+  /** Find the problems again with the default model. The old result stays if it fails. */
   async function findProblemsAgain() {
     const confirmed = window.confirm(
       "Find the problems in this deck again?\n\n" +
-        "This replaces the current results, uses your Gemini quota, and can take 1–3 minutes.",
+        "This replaces the current results, uses your AI quota, and can take 1–3 minutes.",
     );
     if (!confirmed) return;
     setRerun({ status: "running", startedAt: Date.now() });
