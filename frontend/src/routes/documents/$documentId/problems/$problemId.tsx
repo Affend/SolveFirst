@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, FileText, Info, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Info, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { useLenis } from "lenis/react";
 import { MathBlock, RichText } from "../../../../components/Math";
@@ -248,7 +248,74 @@ function WorkedSolution({ documentId, data, problem }: { documentId: string; dat
           />
         </div>
       </div>
+
+      <ExamplePager documentId={documentId} problems={data.problems} current={problem} />
     </>
+  );
+}
+
+/** The examples in the order of the deck page: the slide examples first, then the AI practice examples. */
+function deckOrder(problems: Problem[]) {
+  return [...problems.filter((p) => !p.ai_generated), ...problems.filter((p) => p.ai_generated)];
+}
+
+/** Links to the previous and the next example, so a student can go through the deck in order. */
+function ExamplePager({ documentId, problems, current }: { documentId: string; problems: Problem[]; current: Problem }) {
+  const ordered = deckOrder(problems);
+  const index = ordered.findIndex((p) => p.id === current.id);
+  const previous = index > 0 ? ordered[index - 1] : null;
+  const next = index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : null;
+  if (!previous && !next) return null;
+
+  return (
+    <nav aria-label="Other examples" className="flex flex-col gap-3 border-t border-db-border pt-5 min-[1200px]:pt-7">
+      <p className={cn(LABEL, "text-db-muted")}>
+        EXAMPLE {index + 1} OF {ordered.length}
+      </p>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 min-[600px]:grid-cols-2 min-[1200px]:gap-4">
+        {previous && <PagerLink documentId={documentId} problem={previous} direction="previous" />}
+        {next && <PagerLink documentId={documentId} problem={next} direction="next" />}
+      </div>
+    </nav>
+  );
+}
+
+function PagerLink({ documentId, problem, direction }: { documentId: string; problem: Problem; direction: "previous" | "next" }) {
+  const isNext = direction === "next";
+  const Arrow = isNext ? ArrowRight : ArrowLeft;
+  return (
+    <Link
+      to="/documents/$documentId/problems/$problemId"
+      params={{ documentId, problemId: String(problem.id) }}
+      rel={isNext ? "next" : "prev"}
+      className={cn(
+        "group/pager flex min-h-[88px] items-center gap-3.5 rounded-xl border border-db-border bg-db-surface p-4 transition-[border-color] duration-150 ease-[ease] hover:border-db-line motion-reduce:transition-none min-[1200px]:p-5",
+        isNext ? "flex-row-reverse text-right min-[600px]:col-start-2" : "text-left",
+      )}
+    >
+      <span
+        className={cn(
+          "grid size-[38px] flex-none place-items-center rounded-lg text-db-text",
+          isNext ? "bg-db-primary group-hover/pager:bg-db-primary-hover" : "bg-db-tile text-db-accent",
+        )}
+        aria-hidden="true"
+      >
+        <Arrow
+          size={17}
+          className={cn(
+            "transition-transform duration-150 ease-[ease] motion-reduce:transition-none",
+            isNext ? "group-hover/pager:translate-x-0.5" : "group-hover/pager:-translate-x-0.5",
+          )}
+        />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-[5px]">
+        <span className={LABEL}>{isNext ? "NEXT EXAMPLE" : "PREVIOUS EXAMPLE"}</span>
+        <span className="line-clamp-2 text-[16px] leading-[1.3] font-[650] text-db-text [word-break:break-word] min-[1200px]:text-[17px]">
+          {problem.ai_generated && <Sparkles size={14} aria-label="AI practice example" className="mr-1.5 inline align-[-1px] text-db-accent" />}
+          {problem.title}
+        </span>
+      </span>
+    </Link>
   );
 }
 
