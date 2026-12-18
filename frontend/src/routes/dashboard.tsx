@@ -13,6 +13,7 @@ import { cn } from "cn";
 import { SampleAction, SampleDeckLink, SampleError } from "../components/SampleDeckLink";
 import { UploadPdfButton } from "../components/UploadDialog";
 import { PageIntro, WorkspaceLayout } from "../components/WorkspaceLayout";
+import { formatList, useUploadLimits } from "../useUploadLimits";
 import {
   cardGrid,
   iconTile,
@@ -36,7 +37,7 @@ const GUIDE_FEATURES: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: Link2, title: "Slide citations", detail: "Page previews and verification labels" },
 ];
 
-// The link line at the foot of a card: "Open guide", "Open sample", "Upload PDF".
+// The link line at the foot of a card: "Open guide", "Open sample", "Upload slides".
 const cardAction =
   "mt-auto flex items-center gap-[7px] text-[12px] font-semibold text-db-accent min-[900px]:text-[13px]";
 
@@ -62,6 +63,7 @@ function DashboardPage() {
 }
 
 function CreateGuide() {
+  const limits = useUploadLimits();
   return (
     <section
       className="flex flex-col gap-6 rounded-2xl border border-[#42325c] bg-[linear-gradient(108deg,#261b3a_0%,#181424_100%)] px-5 py-[22px] min-[900px]:px-8 min-[900px]:py-7 min-[1080px]:min-h-[280px] min-[1080px]:flex-row min-[1080px]:items-center min-[1080px]:gap-10 min-[1080px]:px-10 min-[1080px]:py-9"
@@ -73,7 +75,7 @@ function CreateGuide() {
           id="create-guide-title"
           className="text-[24px] leading-[1.2] font-bold tracking-[-0.024em] text-db-text min-[1080px]:text-[32px]"
         >
-          Start with a lecture PDF
+          Start with your lecture slides
         </h2>
         <p className="max-w-[540px] text-[14px] leading-[1.55] text-db-muted min-[900px]:text-[16px]">
           SolveFirst finds the problems already in your slides and walks through each one step by
@@ -81,7 +83,9 @@ function CreateGuide() {
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-[3px]">
           <UploadPdfButton />
-          <span className="text-[12px] text-db-muted min-[900px]:text-[13px]">PDF files only</span>
+          <span className="text-[12px] text-db-muted min-[900px]:text-[13px]">
+            {formatList(limits.formats)} · up to {limits.max_upload_mb} MB
+          </span>
         </div>
       </div>
       <div className="flex flex-col gap-[9px] rounded-xl border border-db-line bg-[#151020] p-[15px] min-[900px]:gap-3.5 min-[900px]:p-5 min-[1080px]:flex-[0_0_400px]">
@@ -114,7 +118,7 @@ function StudyGuides() {
   const showUploadCard = recent.length % 3 !== 0;
 
   let title = "No study guides yet";
-  let detail = "Upload a lecture PDF to create your first guide, or open a sample below.";
+  let detail = "Upload lecture slides to create your first guide, or open a sample below.";
   if (state.status === "loading") {
     title = "Loading your study guides…";
     detail = "";
@@ -150,7 +154,7 @@ function StudyGuides() {
             </li>
           ))}
           {showUploadCard && (
-            // Phones show one card per row: no empty place to fill, and the Upload PDF button is above.
+            // Phones show one card per row: no empty place to fill, and the Upload slides button is above.
             <li className="max-[719px]:hidden">
               <UploadCard />
             </li>
@@ -222,10 +226,10 @@ function UploadCard() {
       </span>
       <span className={sampleTitle}>Add another deck</span>
       <span className="text-[13px] text-db-muted min-[900px]:text-[14px]">
-        Upload a lecture PDF to build a new guide.
+        Upload lecture slides to build a new guide.
       </span>
       <span className={cardAction}>
-        <span>Upload PDF</span>
+        <span>Upload slides</span>
         <ArrowRight size={14} aria-hidden="true" className={sampleArrow} />
       </span>
     </UploadPdfButton>

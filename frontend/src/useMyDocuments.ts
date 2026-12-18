@@ -62,7 +62,7 @@ export function useMyDocuments() {
   return { state, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** A deck's title for lists: its file name without ".pdf". */
+/** A deck's title for lists: its file name without ".pdf", ".pptx" or ".ppt". */
 export function documentTitle(filename: string): string {
-  return filename.replace(/\.pdf$/i, "");
+  return filename.replace(/\.(pdf|pptx?)$/i, "");
 }

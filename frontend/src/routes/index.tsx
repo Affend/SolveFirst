@@ -23,6 +23,7 @@ import { UploadPdfButton } from "../components/UploadDialog";
 import { displayName, useAuth } from "../useAuth";
 import type { SampleDeck } from "../types";
 import { SAMPLE_CARDS, useSampleDecks } from "../useSampleDecks";
+import { formatList, useUploadLimits } from "../useUploadLimits";
 
 // Shared class lists. Each pair of buttons and each row of cards uses one list.
 const BUTTON =
@@ -47,7 +48,7 @@ const WORKFLOW_STEPS: {
   {
     number: "01",
     icon: Upload,
-    title: "Upload your lecture PDF",
+    title: "Upload your lecture slides",
     text: "SolveFirst finds the examples and exercises already in your deck. No prompts needed.",
   },
   {
@@ -166,6 +167,7 @@ function LandingHeader() {
 }
 
 function Hero() {
+  const limits = useUploadLimits();
   return (
     <section className="lp-gutter-x relative flex flex-col items-center overflow-hidden pt-14 pb-[41px] text-center min-[760px]:pt-[77px]">
       <div
@@ -174,7 +176,7 @@ function Hero() {
       />
       <p className="lp-mono-label inline-flex items-center gap-2 rounded-[20px] border border-[#423160] bg-[#231a35] px-[13px] py-2 text-lp-accent">
         <BookOpen size={13} aria-hidden="true" />
-        <span>LECTURE PDF → STUDY GUIDE</span>
+        <span>LECTURE SLIDES → STUDY GUIDE</span>
       </p>
       <h1 className="flex flex-col items-center pt-[19px] pb-[18px] text-[length:clamp(2.5rem,11vw,4.875rem)] leading-[1.03] font-[720] tracking-[-0.064em]">
         <span>Learn from your slides,</span>
@@ -183,7 +185,7 @@ function Hero() {
         </span>
       </h1>
       <p className="max-w-[565px] text-[18px] leading-[1.55] text-lp-muted">
-        Turn lecture PDFs into worked examples. Start with the problems already
+        Turn lecture slides into worked examples. Start with the problems already
         in your slides, then follow each step back to its source.
       </p>
       <div className="flex flex-wrap justify-center gap-3 pt-[27px]">
@@ -191,7 +193,7 @@ function Hero() {
           className={`${BUTTON} border border-[#9b77f0] bg-[linear-gradient(to_bottom,var(--color-lp-primary-top),var(--color-lp-primary-bottom))] hover:brightness-[1.12]`}
         >
           <Upload size={17} aria-hidden="true" />
-          <span>Upload PDF</span>
+          <span>Upload slides</span>
         </UploadPdfButton>
         <a
           href="#sample-decks"
@@ -203,7 +205,10 @@ function Hero() {
       </div>
       <p className="flex items-center gap-[7px] pt-3.5 text-[13px] text-lp-faint">
         <FileText size={14} aria-hidden="true" />
-        <span>PDF slides only · Guests welcome · Guest uploads are kept for 7 days</span>
+        <span>
+          {formatList(limits.formats)} up to {limits.max_upload_mb} MB · Guests welcome · Guest uploads are
+          kept for 7 days
+        </span>
       </p>
     </section>
   );

@@ -1,5 +1,6 @@
-# Production stack for the SolveFirst backend: the API, a TiDB cluster (PD, TiKV, TiDB) and
-# RustFS (S3-compatible file storage). Every image runs on Alpine Linux.
+# Production stack for the SolveFirst backend: the API, a TiDB cluster (PD, TiKV, TiDB),
+# RustFS (S3-compatible file storage) and Gotenberg (converts PPTX and PPT uploads to PDF).
+# Every image runs on Alpine Linux, except Gotenberg (Debian; it has no Alpine image).
 #
 # The images are prebuilt: .github/workflows/docker-images.yml builds them and pushes them to
 # GitHub Container Registry. This file only pulls them, so the server needs no source build.
@@ -15,7 +16,8 @@
 # Warning: "down -v" deletes the volumes, and with them the database and all uploaded PDFs.
 #
 # Only the API has a published port. Put a reverse proxy with TLS (e.g. Caddy or nginx) in
-# front of it. TiDB and RustFS are on an internal network without a route to the internet.
+# front of it. TiDB, RustFS and Gotenberg are on an internal network without a route to the
+# internet.
 #
 # This is a single-host cluster: one PD, one TiKV, one TiDB. It has no high availability.
 # Back up the volumes pd-data, tikv-data and rustfs-data.
@@ -146,6 +148,35 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Converts PPTX and PPT uploads to PDF (LibreOffice behind an HTTP API). Gotenberg has no
+  # Alpine image, so this one runs on Debian. The "-libreoffice" tag leaves out Chromium.
+  # The flags turn off what the API does not use: URL downloads, webhooks, and files that
+  # LibreOffice would fetch from links inside a deck.
+  # Keep --api-timeout shorter than CONVERSION_TIMEOUT_SECONDS (default 120 s) and
+  # --api-body-limit larger than MAX_UPLOAD_MB.
+  gotenberg:
+    image: gotenberg/gotenberg:9.16.0-libreoffice
+    command:
+      - gotenberg
+      - --api-timeout=110s
+      - --api-body-limit=100MB
+      - --api-disable-download-from
+      - --webhook-disable
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=10
+      - --libreoffice-deny-private-ips
+      - --libreoffice-deny-public-ips
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+    logging: *logging
+
   # The FastAPI backend.
   api:
     image: ${IMAGE_REGISTRY:-ghcr.io/reynadi531}/solvefirst-api:${API_IMAGE_TAG:-latest}
@@ -174,7 +205,10 @@ services:
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:?run scripts/setup-prod-env.sh first}
+      # Upload limits, the same for PDF, PPTX and PPT.
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-30}
+      MAX_PAGES: ${MAX_PAGES:-150}
+      GOTENBERG_URL: http://gotenberg:3000
       # Store and process the sample decks in the image at startup (Gemini runs once per deck).
       SEED_SAMPLE_DECKS: ${SEED_SAMPLE_DECKS:-true}
       # The reverse proxies whose X-Forwarded-* headers uvicorn trusts.
@@ -196,11 +230,13 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      gotenberg:
+        condition: service_healthy
     restart: unless-stopped
     logging: *logging
 
 networks:
-  # TiDB and RustFS: reachable only from the containers on this network.
+  # TiDB, RustFS and Gotenberg: reachable only from the containers on this network.
   data:
     internal: true
   # The API: published port, and access to Gemini and Supabase on the internet.

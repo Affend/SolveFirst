@@ -1,7 +1,7 @@
 # SolveFirst
 
 SolveFirst helps students learn from their lecturer's slides. A student uploads a slide deck as a
-PDF. SolveFirst finds the example problems that are already in the slides and shows each one
+PDF, PPTX or PPT file. SolveFirst finds the example problems that are already in the slides and shows each one
 **problem first**: what is given, what is asked, the concept, the formulas used, numbered steps and
 a final answer. Every step links to the slide page that it comes from. Steps that the slides do not
 show are labeled **AI-derived**.
@@ -53,14 +53,21 @@ Built by **Team Four Horsemen** (Telkom University, Computer Engineering) for **
 - **Delete your own study guides** (`DELETE /me/documents/{id}`).
 - **Duplicate upload detection.** The backend names each file by its SHA-256 hash. An identical
   upload reuses the stored document and its result, so Gemini does not process it twice.
-- **Upload size limit.** `MAX_UPLOAD_MB` (default 30 MB), checked before and after the file is read.
+- **PDF, PPTX and PPT uploads.** A PowerPoint file goes to [Gotenberg](https://gotenberg.dev)
+  (LibreOffice behind an HTTP API), which converts it to PDF. From then on, the deck is a PDF like
+  any other: one slide is one page. Without `GOTENBERG_URL`, the server accepts PDF only.
+- **Upload limits.** The same limits apply to every format (see [Upload limits](#upload-limits)).
+  The upload dialog shows them before a student chooses a file, and checks the format and the
+  size in the browser. The backend checks every limit again.
 - **Demo samples.** Stored results that open with no AI call. Nobody can process them again.
 
 ## How it works
 
-1. **Upload** (`POST /documents`). The backend checks that the file is a real PDF and extracts the
-   text of each page with PyMuPDF. It stores the PDF in an S3-compatible bucket as
-   `pdfs/<sha256>.pdf`, and the page text in TiDB.
+1. **Upload** (`POST /documents`). The backend checks the format and the size of the file. It
+   sends a PPTX or PPT file to Gotenberg, which converts it to PDF. Then it checks that the PDF
+   is real and extracts the text of each page with PyMuPDF. It stores the PDF in an
+   S3-compatible bucket as `pdfs/<sha256>.pdf`, and the page text in TiDB. `<sha256>` is the
+   fingerprint of the uploaded file, so the same PowerPoint file is converted only once.
 2. **Process** (`POST /documents/{id}/process`). The backend sends the PDF and the page text to
    Gemini with a fixed instruction. Each page of the text starts with `=== PAGE n ===`. Gemini must
    answer with JSON that matches a Pydantic schema (`app/schemas.py`). The call uses `store=False`.
@@ -82,12 +89,34 @@ not contain them.
 | `GET` | `/models` | anyone | Lists the models a student can choose, the default first. |
 | `GET` | `/samples` | anyone | Lists the demo samples, and whether each one is ready. |
 | `POST` | `/samples/{file}/open` | anyone | Opens a sample deck. Stores and processes it first if it is not ready. |
-| `POST` | `/documents` | anyone (guest or signed in) | Uploads a PDF. |
+| `GET` | `/upload-limits` | anyone | Returns the accepted formats, `max_upload_mb` and `max_pages`. |
+| `POST` | `/documents` | anyone (guest or signed in) | Uploads a PDF, PPTX or PPT file. |
 | `POST` | `/documents/{id}/process` | anyone with the id | Finds the problems. Options: `force=true` (process again), `model=<id from GET /models>` (`default`, `lite` or `<provider>:<model>`), `ai_examples=true`. |
 | `GET` | `/documents/{id}/problems` | anyone with the id | Returns the stored problems and steps. |
 | `GET` | `/documents/{id}/pages/{n}/image` | anyone with the id | Returns one page as a PNG image. |
 
 Open `/docs` on the backend for the interactive API documentation. `GET /` redirects there.
+
+## Upload limits
+
+| Limit | Default | Setting | Applies to |
+|---|---|---|---|
+| Formats | PDF, PPTX, PPT | `GOTENBERG_URL` | PPTX and PPT need Gotenberg. Without it, PDF only. |
+| File size | 30 MB | `MAX_UPLOAD_MB` | Every format. Also the PDF that Gotenberg makes from a PPTX or PPT file, because Gemini reads that PDF. |
+| Length | 150 pages | `MAX_PAGES` | The pages of a PDF, or the slides of a PPTX or PPT file. |
+| Conversion time | 120 s | `CONVERSION_TIMEOUT_SECONDS` | One PPTX or PPT conversion. |
+
+The backend refuses an upload that breaks a limit, with a message that names the limit:
+
+| Problem | Answer |
+|---|---|
+| A format that is not in the list | 415 |
+| A file larger than `MAX_UPLOAD_MB` | 413, before the file is read when the request says its size |
+| A `.pptx` or `.ppt` file whose content is not that format | 415, before the file goes to Gotenberg |
+| A password-protected or damaged PowerPoint file | 400 |
+| More pages or slides than `MAX_PAGES` | 413 |
+| Gotenberg is busy (more than 10 waiting files) or unreachable | 503 |
+| A conversion that takes too long | 504 |
 
 ## Trust and verification
 
@@ -117,6 +146,7 @@ check AI-derived steps and AI practice examples against their notes or with thei
 | Data | Where it is stored |
 |---|---|
 | Uploaded PDFs | The S3-compatible bucket (`pdfs/<sha256>.pdf`). The backend also keeps a disk cache in `uploads/`. |
+| Uploaded PPTX and PPT files | Only the PDF made from the file is stored, as above. Gotenberg does not store the files that it converts. |
 | Page text, problems, steps | TiDB. |
 | Accounts | Supabase handles the Google sign-in. TiDB stores only the Supabase user id with a deck, not the email address or name. |
 
@@ -157,10 +187,12 @@ processing or a deletion. It does not log file contents, tokens or keys.
 - **Frontend:** React, Vite, TypeScript, TanStack Router, Tailwind CSS, KaTeX, Supabase JS. Bun
   installs the packages, and moon runs the tasks.
 - **Backend:** Python 3.12, FastAPI, PyMuPDF, SQLAlchemy, boto3, PyJWT.
+- **PowerPoint to PDF:** Gotenberg 9 (`gotenberg/gotenberg:9.16.0-libreoffice`, LibreOffice only).
 - **AI:** Google Gemini through the Interactions API, and optional OpenAI-compatible endpoints
   through Chat Completions (OpenAI Python SDK). The model names come from the environment.
 - **Data:** TiDB (MySQL protocol) and an S3-compatible bucket (RustFS in Docker, or AWS S3).
-- **Production:** Docker Compose on one server, with Alpine images for every service.
+- **Production:** Docker Compose on one server. Every image is Alpine, except Gotenberg: it has
+  no Alpine image, so it runs on Debian.
 
 | Path | What it holds |
 |---|---|
@@ -173,6 +205,7 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `app/openai_compat.py` | The call to an OpenAI-compatible endpoint |
 | `app/quote_check.py` | The four-step quote check |
 | `app/pdf_text.py` | Checks the PDF, extracts the text, renders a page as PNG |
+| `app/slides.py` | The upload formats and limits, and the PPTX and PPT conversion with Gotenberg |
 | `app/pdf_store.py` | Saves and loads the PDFs in the S3 bucket |
 | `app/models.py`, `app/schemas.py` | The database tables and the JSON shapes |
 | `app/samples.py` | Stores and processes the sample decks, and the command that marks demo samples |
@@ -181,11 +214,12 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `frontend/src/routes/` | The pages: landing, sign-in, dashboard, study guides, sample decks, problem list, worked solution |
 | `frontend/src/components/` | The upload dialog, the slide panel, the math, the shared layouts |
 | `frontend/src/api.ts` | Every call from the web app to the backend |
+| `frontend/src/useUploadLimits.ts` | The upload formats and limits that the upload dialog shows and checks |
 | `frontend/src/processingJobs.ts` | The processing timer shared across tabs |
 | `frontend/src/sampleJobs.ts` | The sample decks that are being prepared in this tab |
 | `frontend/public/sample-decks/` | The sample deck PDFs |
 | `tests/` | The backend tests (pytest) |
-| `compose.dev.yml` | Local TiDB and RustFS for development |
+| `compose.dev.yml` | Local TiDB, RustFS and Gotenberg for development |
 | `compose.prod.yml`, `compose.prod.build.yml` | The production stack, and an optional local image build |
 | `docker/` | The Dockerfiles and the TiDB and RustFS configuration |
 | `scripts/setup-prod-env.sh` | Makes the production settings file |
@@ -217,7 +251,7 @@ You need Python 3.12, Docker, [Bun](https://bun.sh) 1.4.3 and Node.js 24.16.0
 
    The other values in `.env.example` already match the local services from step 3.
 
-3. Start the local TiDB and RustFS (the first start builds the TiDB image):
+3. Start the local TiDB, RustFS and Gotenberg (the first start builds the TiDB image):
 
    ```powershell
    docker compose -f compose.dev.yml up -d --build --wait
@@ -250,7 +284,7 @@ With [moon](https://moonrepo.dev/docs/install), run these commands from the repo
 moon run backend:install   # makes .venv and installs requirements.txt
 cp .env.example .env       # then set GEMINI_API_KEY and GEMINI_MODEL
 (cd frontend && bun install)
-moon run dev               # starts TiDB and RustFS, then the API (8000) and the web app (5173)
+moon run dev               # starts TiDB, RustFS and Gotenberg, then the API (8000) and the web app (5173)
 ```
 
 ### Settings
@@ -281,7 +315,10 @@ Use placeholders like the ones below. Never commit `.env` or real values.
 | `SUPABASE_URL` | no | `https://<project-ref>.supabase.co`. Empty = sign-in off, guests still work. |
 | `SUPABASE_JWT_SECRET` | no | Only for Supabase projects that sign tokens with the legacy HS256 secret |
 | `FRONTEND_ORIGINS` | no | Web app addresses for CORS. Default `http://localhost:5173,http://127.0.0.1:5173`. |
-| `MAX_UPLOAD_MB` | no | Default `30` |
+| `GOTENBERG_URL` | no | `http://localhost:3000` for the Gotenberg from `compose.dev.yml`. Empty = PDF uploads only. |
+| `MAX_UPLOAD_MB` | no | Default `30`. The same for PDF, PPTX and PPT. |
+| `MAX_PAGES` | no | Default `150`. Pages of a PDF, or slides of a PPTX or PPT file. |
+| `CONVERSION_TIMEOUT_SECONDS` | no | Default `120`. Keep Gotenberg's `--api-timeout` shorter. |
 
 The web app reads `frontend/.env.local` (see `frontend/.env.example`): `VITE_API_URL` (default
 `http://127.0.0.1:8000`), `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. A production
@@ -293,8 +330,9 @@ To use Google sign-in, turn on the Google provider in Supabase. Then add
 
 ## Self-host production
 
-The live API runs with `compose.prod.yml` on one server: the API, a TiDB cluster (PD, TiKV, TiDB)
-and RustFS. Only the API has a published port. TiDB and RustFS are on an internal network.
+The live API runs with `compose.prod.yml` on one server: the API, a TiDB cluster (PD, TiKV, TiDB),
+RustFS and Gotenberg. Only the API has a published port. TiDB, RustFS and Gotenberg are on an
+internal network without a route to the internet.
 `.github/workflows/docker-images.yml` builds the images and pushes them to GitHub Container
 Registry, so the server only pulls them.
 
@@ -332,7 +370,9 @@ Warning: TiDB sets its passwords only on the first start of a new cluster. Do no
 
 [`render.yaml`](render.yaml) is a Render Blueprint for the backend (Python web service) and the web
 app (static site). Render asks for each secret in its dashboard. Use a hosted TiDB and an S3
-bucket with it, because the free Render server does not keep its disk.
+bucket with it, because the free Render server does not keep its disk. The Render server cannot
+run LibreOffice: for PPTX and PPT uploads, set `GOTENBERG_URL` to a Gotenberg server that you run
+elsewhere. Without it, the Render API accepts PDF only.
 
 ## Demo samples
 
@@ -419,6 +459,10 @@ A `.env` with these variables also works. For the web app, run `bun run lint` an
 - **One server, no high availability.** The production TiDB cluster has one node of each part and
   keeps one copy of the data.
 - **x86-64 only.** The API image uses the `pymupdf-lite` wheel, which exists only for x86-64.
+- **A converted PowerPoint file can look different.** LibreOffice draws the slides, not
+  PowerPoint. Fonts that LibreOffice does not have are replaced, and animations, videos and
+  images linked from the internet are not shown. When a slide looks wrong, export the deck as
+  a PDF from PowerPoint and upload that PDF.
 
 ## AI assistance
 

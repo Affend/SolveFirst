@@ -1,7 +1,7 @@
 // Every call to the SolveFirst backend lives here. The frontend never talks to Gemini or TiDB.
 
 import { getAccessToken } from "./supabase";
-import type { ModelOption, MyDocument, ProblemsResult, SampleDeck, UploadResult } from "./types";
+import type { ModelOption, MyDocument, ProblemsResult, SampleDeck, UploadLimits, UploadResult } from "./types";
 
 // Where the FastAPI backend runs. To change it, put VITE_API_URL=... in frontend/.env.local
 export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -132,4 +132,9 @@ export function deleteMyDocument(documentId: string): Promise<void> {
 /** Address of one PDF page as a PNG image, ready for an <img src>. */
 export function pageImageUrl(documentId: string, pageNumber: number): string {
   return `${API_URL}/documents/${encodeURIComponent(documentId)}/pages/${pageNumber}/image`;
+}
+
+/** The file formats and limits of an upload. The backend checks them again. */
+export function getUploadLimits(): Promise<UploadLimits> {
+  return request<UploadLimits>("/upload-limits");
 }

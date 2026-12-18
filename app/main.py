@@ -75,8 +75,10 @@ from app.schemas import (
     ProblemOut,
     ProblemsResponse,
     SampleOut,
+    UploadLimitsOut,
     UploadResponse,
 )
+from app.slides import PDF, ConversionError, convert_to_pdf, file_format, upload_limits
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("solvefirst")
@@ -125,13 +127,17 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="SolveFirst API",
-    description="Upload lecture slides as a PDF and get their example problems explained step by step.",
+    description="Upload lecture slides (PDF, PPTX or PPT) and get their example problems explained step by step.",
     version="0.3.0",
     lifespan=lifespan,
 )
 
-# Uploads may be a little bigger than the PDF itself (the form adds a few headers).
+# Uploads may be a little bigger than the file itself (the form adds a few headers).
 MAX_REQUEST_BYTES = settings.max_upload_mb * 1024 * 1024 + 1024 * 1024
+
+
+def too_large_message() -> str:
+    return f"The file is larger than {settings.max_upload_mb} MB, the upload limit."
 
 
 @app.middleware("http")
@@ -146,7 +152,7 @@ async def reject_oversized_uploads(request: Request, call_next):
     if request.method == "POST" and request.url.path == "/documents" and declared_size.isdigit():
         if int(declared_size) > MAX_REQUEST_BYTES:
             return JSONResponse(
-                status_code=413, content={"detail": f"File is larger than {settings.max_upload_mb} MB."}
+                status_code=413, content={"detail": too_large_message()}
             )
     return await call_next(request)
 
@@ -229,6 +235,44 @@ def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> b
 def has_owners(db: Session, document: Document) -> bool:
     """True when the deck is in at least one account's "My study guides"."""
     return db.scalar(select(UserDocument.id).where(UserDocument.document_id == document.id).limit(1)) is not None
+
+
+def unsupported_format_message() -> str:
+    if upload_limits().formats == (PDF,):
+        return "Only PDF files are supported. Export your slides as a PDF, then upload it."
+    return "Only PDF, PPTX and PPT files are supported."
+
+
+def pdf_from_upload(data: bytes, file_type: str) -> bytes:
+    """The PDF to store for an upload: the file itself, or the PDF converted from a PPTX or PPT."""
+    if file_type == PDF:
+        return data
+    try:
+        return convert_to_pdf(data, file_type)
+    except ConversionError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.message)
+
+
+def read_pages(pdf_bytes: bytes, file_type: str) -> list[str]:
+    """The text of each page. Refuses a PDF that can't be read or has more pages than allowed."""
+    try:
+        page_texts = extract_page_texts(pdf_bytes)
+    except NotAPdfError:
+        raise HTTPException(status_code=415, detail="This file isn't a real PDF file.")
+    except UnreadablePdfError:
+        if file_type != PDF:  # the converter made a PDF that PyMuPDF can't open, or an empty one
+            raise HTTPException(status_code=400, detail="This file has no slides that could be converted.")
+        raise HTTPException(
+            status_code=400, detail="This PDF could not be opened (password-protected, damaged, or empty)."
+        )
+    if len(page_texts) > settings.max_pages:
+        unit = "pages" if file_type == PDF else "slides"
+        raise HTTPException(
+            status_code=413,
+            detail=f"This deck has {len(page_texts)} {unit}. The limit is {settings.max_pages} {unit}. "
+            "Split the deck, then upload each part.",
+        )
+    return page_texts
 
 
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
@@ -436,43 +480,56 @@ def open_sample(file_name: str, db: Session = Depends(get_db)):
     return problems_response(document, cached=cached)
 
 
+@app.get("/upload-limits", response_model=UploadLimitsOut, tags=["documents"])
+def get_upload_limits():
+    """The file formats this server accepts, and the size and page limits of an upload.
+
+    The limits are the same for every format. PPTX and PPT are accepted only when the server
+    has a PowerPoint converter (GOTENBERG_URL)."""
+    limits = upload_limits()
+    return UploadLimitsOut(
+        formats=list(limits.formats), max_upload_mb=limits.max_upload_mb, max_pages=limits.max_pages
+    )
+
+
 @app.post("/documents", response_model=UploadResponse, tags=["documents"])
-def upload_document(file: UploadFile = File(..., description="A lecture slide deck as a PDF"),
+def upload_document(file: UploadFile = File(..., description="A lecture slide deck: PDF, PPTX or PPT"),
                     db: Session = Depends(get_db),
                     user: CurrentUser | None = Depends(optional_user)):
-    """Upload a PDF: the file goes to the S3 bucket, its per-page text to TiDB.
+    """Upload a slide deck: the PDF goes to the S3 bucket, its per-page text to TiDB.
+
+    A PPTX or PPT file is converted to PDF first, and only that PDF is stored. See
+    GET /upload-limits for the formats and limits.
 
     Guests may upload. A guest upload is deleted 7 days after its last upload (expires_at in the
     answer). For a signed-in user, the deck is added to their "My study guides", also when the
     same file was uploaded before (by them or by someone else), and it does not expire."""
     filename = file.filename or "slides.pdf"
-    if not filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=415, detail="Only PDF files are supported.")
+    file_type = file_format(filename)
+    if file_type not in upload_limits().formats:
+        raise HTTPException(status_code=415, detail=unsupported_format_message())
 
     max_bytes = settings.max_upload_mb * 1024 * 1024
-    pdf_bytes = file.file.read(max_bytes + 1)  # read one byte more than allowed to detect "too big"
-    if len(pdf_bytes) > max_bytes:
-        raise HTTPException(status_code=413, detail=f"File is larger than {settings.max_upload_mb} MB.")
+    data = file.file.read(max_bytes + 1)  # read one byte more than allowed to detect "too big"
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=413, detail=too_large_message())
 
-    try:
-        page_texts = extract_page_texts(pdf_bytes)
-    except NotAPdfError:
-        raise HTTPException(status_code=415, detail="Only PDF files are supported.")
-    except UnreadablePdfError:
-        raise HTTPException(
-            status_code=400, detail="This PDF could not be opened (password-protected, damaged, or empty)."
-        )
-
-    # The file's SHA-256 fingerprint names the object in the bucket and the cached file in
-    # uploads/, so identical uploads share one file.
-    sha256 = hashlib.sha256(pdf_bytes).hexdigest()
+    # The fingerprint of the uploaded file names the object in the bucket and the cached file
+    # in uploads/, so identical uploads share one file. It is found again before the (slow)
+    # PowerPoint conversion, so a known deck is never converted twice.
+    sha256 = hashlib.sha256(data).hexdigest()
     stored_path = f"uploads/{sha256}.pdf"
 
     existing = db.scalar(select(Document).where(Document.file_sha256 == sha256))
     if existing is not None:
         changed = False
         if not is_stored(existing):  # the object was lost: the new upload replaces it
+            pdf_bytes = pdf_from_upload(data, file_type)
+            pdf_sha256 = hashlib.sha256(pdf_bytes).hexdigest()
             save_pdf(sha256, pdf_bytes)
+            if pdf_sha256 != (existing.pdf_sha256 or existing.file_sha256):
+                existing.pdf_sha256 = None if pdf_sha256 == sha256 else pdf_sha256
+                changed = True
         # Record the first signed-in uploader of a guest's upload. Samples stay ownerless.
         if user and existing.uploaded_by is None and not existing.is_sample:
             existing.uploaded_by = user.id
@@ -489,10 +546,13 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
             db.commit()
         return upload_response(existing, already_uploaded=True)
 
+    pdf_bytes = pdf_from_upload(data, file_type)
+    page_texts = read_pages(pdf_bytes, file_type)
     document = Document(
         filename=filename[:255],
         stored_path=stored_path,
         file_sha256=sha256,
+        pdf_sha256=None if file_type == PDF else hashlib.sha256(pdf_bytes).hexdigest(),
         page_count=len(page_texts),
         status="uploaded",
         uploaded_by=user.id if user else None,
@@ -508,7 +568,8 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         add_to_my_documents(db, user, document)
     db.commit()  # document and pages are saved together, or not at all
     logger.info(
-        "Document %s uploaded by %s: %s pages.", document.id, user.id if user else "a guest", document.page_count
+        "Document %s uploaded by %s: %s, %s pages.",
+        document.id, user.id if user else "a guest", file_type.upper(), document.page_count,
     )
     return upload_response(document, already_uploaded=False)
 
