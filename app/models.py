@@ -40,7 +40,11 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(255))
     stored_path: Mapped[str] = mapped_column(String(500))  # disk cache, e.g. uploads/<sha256>.pdf
     # Same file uploaded twice -> same document, so we never pay Gemini twice for it.
+    # The fingerprint of the uploaded file: a PDF, or a PPTX or PPT that was converted to PDF.
     file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    # The fingerprint of the stored PDF when it is not the uploaded file (a converted PPTX or
+    # PPT). None = the stored PDF is the uploaded file. Checks the copy from the bucket.
+    pdf_sha256: Mapped[str | None] = mapped_column(String(64))
     page_count: Mapped[int]
     status: Mapped[str] = mapped_column(String(20), default="uploaded")  # "uploaded" or "processed"
     message: Mapped[str | None] = mapped_column(String(500))
@@ -161,6 +165,7 @@ NEW_COLUMNS = [
     ("documents", "ai_examples", "BOOLEAN NOT NULL DEFAULT FALSE"),  # AI practice examples
     ("problems", "ai_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("documents", "processing_started_at", "DATETIME NULL"),  # processing status for every tab
+    ("documents", "pdf_sha256", "VARCHAR(64) NULL"),  # PPTX and PPT uploads, converted to PDF
 ]
 
 

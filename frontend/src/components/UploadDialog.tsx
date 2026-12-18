@@ -20,6 +20,7 @@ import { startProcessing } from "../processingJobs";
 import { getAccessToken } from "../supabase";
 import { ElapsedTime } from "./ElapsedTime";
 import { primaryButton, textLink } from "./workspace-ui";
+import { acceptAttribute, fileExtension, formatList, useUploadLimits } from "../useUploadLimits";
 
 // The dialog goes through these steps: file -> model -> working -> (the guide opens) or error.
 type Step =
@@ -46,11 +47,11 @@ const dialogButton =
 const quietNote = "flex items-center gap-2 text-[12px] leading-[1.45] text-db-muted [&>svg]:flex-none";
 
 interface UploadPdfButtonProps {
-  className?: string; // the button's look; the default is the purple "Upload PDF" button
-  children?: ReactNode; // the button's content; the default is an icon and "Upload PDF"
+  className?: string; // the button's look; the default is the purple "Upload slides" button
+  children?: ReactNode; // the button's content; the default is an icon and "Upload slides"
 }
 
-/** A button that opens the dialog that uploads and processes a deck: "Upload PDF", "Upload again". */
+/** A button that opens the dialog that uploads and processes a deck: "Upload slides", "Upload again". */
 export function UploadPdfButton({ className = primaryButton, children }: UploadPdfButtonProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>({ name: "file", message: null });
@@ -68,7 +69,7 @@ export function UploadPdfButton({ className = primaryButton, children }: UploadP
         {children ?? (
           <>
             <Upload size={16} aria-hidden="true" />
-            <span>Upload PDF</span>
+            <span>Upload slides</span>
           </>
         )}
       </Dialog.Trigger>
@@ -197,11 +198,26 @@ interface FileStepProps {
 function FileStep({ message, onChosen, onRefused }: FileStepProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const limits = useUploadLimits();
+  const pdfOnly = limits.formats.length === 1;
+  const formats = formatList(limits.formats);
 
   function choose(file: File | undefined) {
     if (!file) return;
-    if (file.name.toLowerCase().endsWith(".pdf")) onChosen(file);
-    else onRefused("This file isn't a PDF. Export your slides as a PDF, then choose it again.");
+    if (!limits.formats.includes(fileExtension(file.name))) {
+      onRefused(
+        pdfOnly
+          ? "This file isn't a PDF. Export your slides as a PDF, then choose it again."
+          : `This file type isn't supported. Choose a ${formats} file.`,
+      );
+    } else if (file.size > limits.max_upload_mb * 1024 * 1024) {
+      const size = (file.size / (1024 * 1024)).toFixed(1);
+      onRefused(
+        `This file is ${size} MB. The limit is ${limits.max_upload_mb} MB. Compress the images or split the deck, then choose it again.`,
+      );
+    } else {
+      onChosen(file);
+    }
   }
 
   function onFileChosen(event: ChangeEvent<HTMLInputElement>) {
@@ -215,17 +231,19 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
   }
 
   function onDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault(); // stop the browser from opening the PDF itself
+    event.preventDefault(); // stop the browser from opening the file itself
     setIsDragging(false);
     choose(event.dataTransfer.files[0]);
   }
 
   return (
     <>
-      <DialogHeading>Upload a lecture PDF</DialogHeading>
+      <DialogHeading>{pdfOnly ? "Upload a lecture PDF" : "Upload lecture slides"}</DialogHeading>
       <Dialog.Description className={dialogText}>
-        Choose a PDF exported from your lecture slides. SolveFirst will extract the examples already in
-        the deck.
+        {pdfOnly
+          ? "Choose a PDF exported from your lecture slides."
+          : `Choose your lecture slides as a ${formats} file.`}{" "}
+        SolveFirst will extract the examples already in the deck.
       </Dialog.Description>
       <div
         className={cn(
@@ -243,12 +261,12 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           <FileUp size={19} aria-hidden="true" />
         </span>
         <p className="text-[14px] font-semibold">
-          {isDragging ? "Drop the PDF to choose it" : "Drop your lecture PDF here"}
+          {isDragging ? "Drop the file to choose it" : "Drop your lecture slides here"}
         </p>
         <input
           ref={fileInput}
           type="file"
-          accept=".pdf,application/pdf"
+          accept={acceptAttribute(limits.formats)}
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -260,7 +278,7 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           onClick={() => fileInput.current?.click()}
         >
           <FolderOpen size={16} aria-hidden="true" />
-          <span>Choose PDF</span>
+          <span>Choose file</span>
         </button>
       </div>
       {message && (
@@ -268,11 +286,48 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           {message}
         </p>
       )}
-      <p className={quietNote}>
-        <Info size={15} aria-hidden="true" />
-        <span>PDF only. Direct PPT and PPTX uploads aren’t supported.</span>
-      </p>
+      <UploadLimitList formats={formats} maxMb={limits.max_upload_mb} maxPages={limits.max_pages} pdfOnly={pdfOnly} />
     </>
+  );
+}
+
+/** The upload limits as three short facts, so a student knows them before choosing a file. */
+function UploadLimitList({
+  formats,
+  maxMb,
+  maxPages,
+  pdfOnly,
+}: {
+  formats: string;
+  maxMb: number;
+  maxPages: number;
+  pdfOnly: boolean;
+}) {
+  const items = [
+    { term: "Formats", value: formats },
+    { term: "Largest file", value: `${maxMb} MB` },
+    { term: "Longest deck", value: `${maxPages} pages` },
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <dl className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-3">
+        {items.map((item) => (
+          <div
+            key={item.term}
+            className="flex items-baseline justify-between gap-3 rounded-lg border border-[#38304a] px-3 py-2 min-[440px]:flex-col min-[440px]:justify-start min-[440px]:gap-0.5"
+          >
+            <dt className="text-[11px] text-db-muted">{item.term}</dt>
+            <dd className="text-[13px] font-semibold">{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {!pdfOnly && (
+        <p className={quietNote}>
+          <Info size={15} aria-hidden="true" />
+          <span>SolveFirst converts PPTX and PPT files to PDF first. Each slide becomes one page.</span>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -417,10 +472,12 @@ function SelectedFile({ file, status }: { file: File; status: string }) {
 function WorkingStep({ file, uploading, startedAt }: { file: File; uploading: boolean; startedAt: number }) {
   return (
     <>
-      <DialogHeading closable={false}>{uploading ? "Uploading your PDF" : "Building your study guide"}</DialogHeading>
+      <DialogHeading closable={false}>{uploading ? "Uploading your slides" : "Building your study guide"}</DialogHeading>
       <Dialog.Description className={dialogText}>
         {uploading
-          ? "Sending the deck to SolveFirst."
+          ? fileExtension(file.name) === "pdf"
+            ? "Sending the deck to SolveFirst."
+            : "Sending the deck to SolveFirst and converting it to PDF. This can take up to a minute."
           : "SolveFirst is finding the example problems in your slides. This usually takes 1–3 minutes. Keep this page open."}
       </Dialog.Description>
       <SelectedFile file={file} status={uploading ? "Uploading" : "Processing"} />

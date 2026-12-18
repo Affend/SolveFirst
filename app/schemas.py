@@ -230,6 +230,14 @@ class UploadResponse(BaseModel):
     warning: str | None = None
 
 
+class UploadLimitsOut(BaseModel):
+    """What an upload may be. The limits are the same for every format."""
+
+    formats: list[str]  # file extensions without the dot, e.g. ["pdf", "pptx", "ppt"]
+    max_upload_mb: int  # the file, and the PDF made from a PPTX or PPT file
+    max_pages: int  # pages of a PDF, slides of a PPTX or PPT file
+
+
 class MeOut(BaseModel):
     """The signed-in user, as the backend sees them from their access token."""
 

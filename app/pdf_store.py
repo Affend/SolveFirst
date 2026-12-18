@@ -4,7 +4,8 @@ An S3 bucket is the real storage: AWS S3 or any S3-compatible service. In local 
 is RustFS from compose.dev.yml. Free hosting servers (like Render's free tier) wipe their disk
 on every restart and every sleep, so a PDF only on disk would disappear.
 
-Each PDF is one object named pdfs/<sha256>.pdf, so identical uploads share one object.
+Each PDF is one object named pdfs/<sha256>.pdf, so identical uploads share one object. <sha256> is
+the fingerprint of the uploaded file. For a PPTX or PPT upload, the object is the PDF made from it.
 
 The uploads/ folder is only a cache: PyMuPDF needs a file to open, and reading from disk is
 faster than fetching the PDF from the bucket on every slide image. If the cached file is
@@ -59,6 +60,11 @@ def s3_client():
 def object_key(sha256: str) -> str:
     """The name of a PDF in the bucket."""
     return f"{KEY_PREFIX}{sha256}.pdf"
+
+
+def pdf_fingerprint(document: Document) -> str:
+    """The SHA-256 of the stored PDF: the uploaded file, or the PDF converted from it."""
+    return document.pdf_sha256 or document.file_sha256
 
 
 def _cache_path(document: Document) -> Path:
@@ -118,7 +124,7 @@ def cached_pdf_path(document: Document) -> Path | None:
         return path
 
     pdf_bytes = _download(document.file_sha256)
-    if not pdf_bytes or hashlib.sha256(pdf_bytes).hexdigest() != document.file_sha256:
+    if not pdf_bytes or hashlib.sha256(pdf_bytes).hexdigest() != pdf_fingerprint(document):
         return None  # nothing stored, or the object is not the original file
     _write_cache(path, pdf_bytes)
     return path
@@ -143,7 +149,7 @@ def _old_copy(db: Session, document: Document) -> bytes | None:
     if pieces:
         candidates.append(b"".join(pieces))
     for pdf_bytes in candidates:
-        if hashlib.sha256(pdf_bytes).hexdigest() == document.file_sha256:
+        if hashlib.sha256(pdf_bytes).hexdigest() == pdf_fingerprint(document):
             return pdf_bytes
     return None
 

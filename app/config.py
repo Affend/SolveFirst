@@ -60,6 +60,16 @@ def _flag(name: str, default: bool) -> bool:
     raise RuntimeError(f"{name} must be true or false.")
 
 
+def _positive_int(name: str, default: int) -> int:
+    """A whole number above 0. Empty means the default."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) == 0:
+        raise RuntimeError(f"{name} must be a whole number above 0.")
+    return int(value)
+
+
 def _project_path(path_text: str) -> Path:
     """Turn a path from .env into an absolute path; relative paths start at the project root."""
     path = Path(path_text)
@@ -87,7 +97,12 @@ class Settings:
     s3_bucket: str
     s3_access_key_id: str
     s3_secret_access_key: str
-    max_upload_mb: int
+    # Upload limits, the same for every format (PDF, PPTX and PPT). See app/slides.py.
+    max_upload_mb: int  # the uploaded file, and the PDF made from a PowerPoint file
+    max_pages: int  # pages of a PDF, slides of a PowerPoint file
+    # Gotenberg (LibreOffice behind an HTTP API) converts PPTX and PPT to PDF. None = PDF only.
+    gotenberg_url: str | None  # e.g. http://localhost:3000
+    conversion_timeout_seconds: int
     upload_dir: Path
     frontend_origins: tuple[str, ...]  # web addresses allowed to call this API from a browser
     # Sign-in with Supabase. None = sign-in is off: guests still work, tokens get 503.
@@ -122,7 +137,12 @@ settings = Settings(
     s3_bucket=_required("S3_BUCKET"),
     s3_access_key_id=_required("S3_ACCESS_KEY_ID"),
     s3_secret_access_key=_required("S3_SECRET_ACCESS_KEY"),
-    max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", "30")),
+    max_upload_mb=_positive_int("MAX_UPLOAD_MB", 30),
+    max_pages=_positive_int("MAX_PAGES", 150),
+    gotenberg_url=os.getenv("GOTENBERG_URL", "").strip().rstrip("/") or None,
+    # Keep Gotenberg's own --api-timeout shorter than this (see compose.dev.yml), so Gotenberg
+    # stops a slow conversion first and the student sees why.
+    conversion_timeout_seconds=_positive_int("CONVERSION_TIMEOUT_SECONDS", 120),
     upload_dir=PROJECT_ROOT / "uploads",
     # The Vite dev server runs on port 5173. Comma-separated list if you need others.
     frontend_origins=tuple(

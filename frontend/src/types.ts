@@ -73,3 +73,10 @@ export interface SampleDeck {
   ready: boolean; // the result is stored, so the guide opens at once
   processing_started_at: string | null; // ISO time (UTC) while Gemini works on the deck
 }
+
+/** GET /upload-limits. The limits are the same for every format. */
+export interface UploadLimits {
+  formats: string[]; // file extensions without the dot: "pdf", and "pptx" and "ppt" when the server converts them
+  max_upload_mb: number; // the file, and the PDF made from a PPTX or PPT file
+  max_pages: number; // pages of a PDF, slides of a PPTX or PPT file
+}

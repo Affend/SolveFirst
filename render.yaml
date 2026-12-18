@@ -17,6 +17,12 @@ services:
         value: 3.12.16
       - key: MAX_UPLOAD_MB
         value: "20"
+      - key: MAX_PAGES
+        value: "150"
+      # Optional: the address of a Gotenberg server that converts PPTX and PPT uploads to PDF.
+      # Render's Python service cannot run LibreOffice itself. Empty = PDF uploads only.
+      - key: GOTENBERG_URL
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

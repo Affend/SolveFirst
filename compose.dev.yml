@@ -1,8 +1,9 @@
-# Local services for development: TiDB (database) and RustFS (S3-compatible file storage).
+# Local services for development: TiDB (database), RustFS (S3-compatible file storage) and
+# Gotenberg (converts PPTX and PPT uploads to PDF).
 #   Start:  docker compose -f compose.dev.yml up -d --build
 #   Stop:   docker compose -f compose.dev.yml down        (add -v to delete all data)
 # Then run the backend on the host with the "local development" values from .env.example.
-# Every image runs on Alpine Linux.
+# Every image runs on Alpine Linux, except Gotenberg (Debian; it has no Alpine image).
 
 name: solvefirst-dev
 
@@ -45,6 +46,34 @@ services:
       timeout: 3s
       retries: 30
       start_period: 5s
+    restart: unless-stopped
+
+  # Converts PPTX and PPT uploads to PDF (LibreOffice behind an HTTP API). Gotenberg has no
+  # Alpine image, so this one runs on Debian. The "-libreoffice" tag leaves out Chromium.
+  # The flags turn off what the API does not use: URL downloads, webhooks, and files that
+  # LibreOffice would fetch from links inside a deck.
+  # Keep --api-timeout shorter than CONVERSION_TIMEOUT_SECONDS (default 120 s) and
+  # --api-body-limit larger than MAX_UPLOAD_MB.
+  gotenberg:
+    image: gotenberg/gotenberg:9.16.0-libreoffice
+    command:
+      - gotenberg
+      - --api-timeout=110s
+      - --api-body-limit=100MB
+      - --api-disable-download-from
+      - --webhook-disable
+      - --libreoffice-auto-start
+      - --libreoffice-max-queue-size=10
+      - --libreoffice-deny-private-ips
+      - --libreoffice-deny-public-ips
+    ports:
+      - "127.0.0.1:3000:3000" # GOTENBERG_URL=http://localhost:3000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
