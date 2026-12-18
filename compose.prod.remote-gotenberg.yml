@@ -1,0 +1,29 @@
+# Use a Gotenberg on another server (compose.gotenberg.yml) instead of the Gotenberg container
+# in compose.prod.yml. Add this file after compose.prod.yml in every command:
+#
+#   docker compose -f compose.prod.yml -f compose.prod.remote-gotenberg.yml --env-file .env.production pull
+#   docker compose -f compose.prod.yml -f compose.prod.remote-gotenberg.yml --env-file .env.production up -d --wait --remove-orphans
+#
+# --remove-orphans stops the local Gotenberg container, if one runs from an earlier start.
+# scripts/setup-prod-env.sh asks for these values and keeps them in .env.production:
+#   GOTENBERG_URL       https://<GOTENBERG_DOMAIN of the Gotenberg server>
+#   GOTENBERG_USERNAME  the same values as in .env.gotenberg on the Gotenberg server
+#   GOTENBERG_PASSWORD
+# Needs Docker Compose 2.24.4 or later (for !override).
+
+services:
+  # A profile that nobody turns on: Compose does not start the local Gotenberg.
+  gotenberg:
+    profiles: [local-gotenberg]
+
+  api:
+    environment:
+      GOTENBERG_URL: ${GOTENBERG_URL:?set GOTENBERG_URL with scripts/setup-prod-env.sh}
+      GOTENBERG_USERNAME: ${GOTENBERG_USERNAME:?set GOTENBERG_USERNAME with scripts/setup-prod-env.sh}
+      GOTENBERG_PASSWORD: ${GOTENBERG_PASSWORD:?set GOTENBERG_PASSWORD with scripts/setup-prod-env.sh}
+    # The same as in compose.prod.yml, without Gotenberg.
+    depends_on: !override
+      tidb:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy

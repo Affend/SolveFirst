@@ -5,6 +5,7 @@ Gotenberg is replaced by a fake HTTP client, TiDB by SQLite and S3 by the in-mem
 conftest.py, so no service is needed.
 """
 
+import base64
 import dataclasses
 import hashlib
 import io
@@ -62,9 +63,11 @@ class FakeGotenberg:
     def __init__(self, status: int = 200, body: bytes = b"", error: Exception | None = None):
         self.status, self.body, self.error = status, body, error
         self.requests = []
+        self.headers = []
 
-    def request(self, method, url, fields, **kwargs):
+    def request(self, method, url, fields, headers=None, **kwargs):
         self.requests.append((url, fields))
+        self.headers.append(headers)
         if self.error:
             raise self.error
         return FakeResponse(self.status, self.body)
@@ -195,6 +198,7 @@ def test_a_pdf_upload_keeps_no_second_fingerprint(converter, bucket, db):
     ("fake", "status", "words"),
     [
         (FakeGotenberg(status=400), 400, "could not be converted"),
+        (FakeGotenberg(status=401), 502, "conversion failed"),
         (FakeGotenberg(status=429), 503, "busy"),
         (FakeGotenberg(status=503), 504, "took too long"),
         (FakeGotenberg(status=500), 502, "conversion failed"),
@@ -209,6 +213,19 @@ def test_converter_failures_give_clear_answers(converter, bucket, db, monkeypatc
     assert words in response.json()["detail"]
     assert bucket.objects == {}
     assert db.scalar(select(Document)) is None
+
+
+def test_the_converter_gets_no_credentials_without_basic_auth(converter, bucket, db, monkeypatch):
+    use_settings(monkeypatch, gotenberg_url=GOTENBERG_URL, gotenberg_basic_auth=None)
+    assert upload("deck.pptx", make_pptx()).status_code == 200
+    assert converter.headers == [None]
+
+
+def test_the_converter_gets_basic_auth_when_it_is_set(converter, bucket, db, monkeypatch):
+    use_settings(monkeypatch, gotenberg_url=GOTENBERG_URL, gotenberg_basic_auth="solvefirst:s3cret")
+    assert upload("deck.pptx", make_pptx()).status_code == 200
+    expected = "Basic " + base64.b64encode(b"solvefirst:s3cret").decode()
+    assert converter.headers == [{"authorization": expected}]
 
 
 # ---------- Limits ----------

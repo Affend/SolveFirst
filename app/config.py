@@ -71,6 +71,21 @@ def _positive_int(name: str, default: int) -> int:
     return int(value)
 
 
+def _gotenberg_basic_auth() -> str | None:
+    """Optional GOTENBERG_USERNAME and GOTENBERG_PASSWORD, as "username:password".
+
+    Set both for a Gotenberg on another server (compose.gotenberg.yml), which answers 401
+    without them. Leave both empty for a Gotenberg on a private network without basic auth.
+    """
+    username = os.getenv("GOTENBERG_USERNAME", "").strip()
+    password = os.getenv("GOTENBERG_PASSWORD", "").strip()
+    if bool(username) != bool(password):
+        raise RuntimeError("Set both GOTENBERG_USERNAME and GOTENBERG_PASSWORD, or neither.")
+    if ":" in username:
+        raise RuntimeError("GOTENBERG_USERNAME must not contain a colon.")
+    return f"{username}:{password}" if username else None
+
+
 # How an OpenAI-compatible endpoint is told to answer with JSON:
 #   json_schema: response_format type "json_schema" with our schema (OpenAI, OpenRouter, vLLM, Ollama)
 #   json_object: response_format type "json_object", and the schema goes into the prompt
@@ -168,6 +183,7 @@ class Settings:
     max_pages: int  # pages of a PDF, slides of a PowerPoint file
     # Gotenberg (LibreOffice behind an HTTP API) converts PPTX and PPT to PDF. None = PDF only.
     gotenberg_url: str | None  # e.g. http://localhost:3000
+    gotenberg_basic_auth: str | None  # "username:password" for a Gotenberg with basic auth on
     conversion_timeout_seconds: int
     upload_dir: Path
     frontend_origins: tuple[str, ...]  # web addresses allowed to call this API from a browser
@@ -208,6 +224,7 @@ settings = Settings(
     max_upload_mb=_positive_int("MAX_UPLOAD_MB", 30),
     max_pages=_positive_int("MAX_PAGES", 150),
     gotenberg_url=os.getenv("GOTENBERG_URL", "").strip().rstrip("/") or None,
+    gotenberg_basic_auth=_gotenberg_basic_auth(),
     # Keep Gotenberg's own --api-timeout shorter than this (see compose.dev.yml), so Gotenberg
     # stops a slow conversion first and the student sees why.
     conversion_timeout_seconds=_positive_int("CONVERSION_TIMEOUT_SECONDS", 120),
