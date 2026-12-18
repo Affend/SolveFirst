@@ -10,6 +10,7 @@ export interface UploadResult {
   status: "uploaded" | "processed";
   already_uploaded: boolean;
   warning: string | null;
+  expires_at: string | null; // ISO time (UTC) when a guest upload is deleted; null: it stays
 }
 
 // Math format: formula and work are LaTeX; text fields may contain inline math as $...$.
@@ -50,6 +51,7 @@ export interface ProblemsResult {
   message: string;
   problems: Problem[];
   processing_started_at: string | null; // ISO time (UTC) while the deck is being processed again
+  expires_at: string | null; // ISO time (UTC) when a guest upload is deleted; null: it stays
 }
 
 // One deck in the signed-in user's "My study guides" list.

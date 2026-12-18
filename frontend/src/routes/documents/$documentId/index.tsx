@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CircleAlert, Download, FileText, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, Download, FileText, History, Info, LoaderCircle, RotateCw, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import { processDocument, toApiError } from "../../../api";
 import { ElapsedTime } from "../../../components/ElapsedTime";
 import { UploadPdfButton } from "../../../components/UploadDialog";
 import { WorkspaceLayout } from "../../../components/WorkspaceLayout";
 import { monoLabel, notice, secondaryButton, sectionHeading, textLink } from "../../../components/workspace-ui";
-import { countAiDerived, plural, problemPage } from "../../../format";
+import { countAiDerived, formatDeletionTime, GUEST_RETENTION_DAYS, plural, problemPage } from "../../../format";
 import { PROCESSING_POLL_MS, serverStartedAt } from "../../../processingJobs";
 import type { Problem, ProblemsResult } from "../../../types";
+import { useAuth } from "../../../useAuth";
 import { documentTitle } from "../../../useMyDocuments";
 import { useProblems } from "../../../useProblems";
 import { findSampleCard, samplePdfUrl } from "../../../useSampleDecks";
@@ -87,6 +88,7 @@ function ProblemListPage() {
 
 function ProblemList({ documentId, data, onReload }: { documentId: string; data: ProblemsResult; onReload: () => void }) {
   const [rerun, setRerun] = useState<RerunState>({ status: "idle" });
+  const signedIn = useAuth().user !== null;
   const slideProblems = data.problems.filter((problem) => !problem.ai_generated);
   const aiExamples = data.problems.filter((problem) => problem.ai_generated);
   // A run started in another tab, or before a reload, comes from the backend. Its saved start time
@@ -161,6 +163,28 @@ function ProblemList({ documentId, data, onReload }: { documentId: string; data:
           </button>
         )}
       </div>
+
+      {data.expires_at && (
+        <p className={notice} role="note">
+          <History size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-warn" />
+          <span>
+            <strong className="font-semibold text-db-text">
+              This guest upload is deleted on <time dateTime={data.expires_at}>{formatDeletionTime(data.expires_at)}</time>.
+            </strong>{" "}
+            SolveFirst keeps guest uploads for {GUEST_RETENTION_DAYS} days, then deletes the PDF and this study guide.{" "}
+            {signedIn ? (
+              "Upload the PDF again to keep it in My study guides."
+            ) : (
+              <>
+                <Link to="/login" className="font-semibold text-db-accent underline-offset-2 hover:text-db-text hover:underline">
+                  Sign in
+                </Link>{" "}
+                and upload the PDF again to keep it.
+              </>
+            )}
+          </span>
+        </p>
+      )}
 
       {runningSince !== null && (
         <p className={notice} role="status">

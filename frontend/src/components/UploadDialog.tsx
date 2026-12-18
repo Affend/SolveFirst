@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  History,
   Info,
   Sparkles,
   Upload,
@@ -19,7 +20,9 @@ import { DEFAULT_MODEL, processDocument, toApiError, uploadDocument, type Proces
 import type { ModelOption } from "../types";
 import { useModels } from "../useModels";
 import { startProcessing } from "../processingJobs";
+import { GUEST_RETENTION_DAYS } from "../format";
 import { getAccessToken } from "../supabase";
+import { useAuth } from "../useAuth";
 import { ElapsedTime } from "./ElapsedTime";
 import { primaryButton, textLink } from "./workspace-ui";
 
@@ -103,6 +106,8 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
   const model = models.some((option) => option.id === pickedModel) ? pickedModel : DEFAULT_MODEL;
   const [aiExamples, setAiExamples] = useState(false); // also write AI practice examples
   const navigate = useNavigate();
+  const { user, loading } = useAuth();
+  const isGuest = !loading && user === null; // guest uploads are deleted after GUEST_RETENTION_DAYS
 
   /**
    * Upload the PDF (unless it is already uploaded), then find its problems. A signed-in user goes
@@ -137,6 +142,7 @@ function UploadSteps({ step, setStep, onDone }: StepsProps) {
       return (
         <FileStep
           message={step.message}
+          isGuest={isGuest}
           onChosen={(file) => setStep({ name: "model", file })}
           onRefused={(message) => setStep({ name: "file", message })}
         />
@@ -186,11 +192,12 @@ function DialogHeading({ children, closable = true }: { children: ReactNode; clo
 
 interface FileStepProps {
   message: string | null;
+  isGuest: boolean; // show that the upload is deleted after GUEST_RETENTION_DAYS
   onChosen: (file: File) => void;
   onRefused: (message: string) => void;
 }
 
-function FileStep({ message, onChosen, onRefused }: FileStepProps) {
+function FileStep({ message, isGuest, onChosen, onRefused }: FileStepProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -264,11 +271,29 @@ function FileStep({ message, onChosen, onRefused }: FileStepProps) {
           {message}
         </p>
       )}
+      {isGuest && <GuestRetentionNotice />}
       <p className={quietNote}>
         <Info size={15} aria-hidden="true" />
         <span>PDF only. Direct PPT and PPTX uploads aren’t supported.</span>
       </p>
     </>
+  );
+}
+
+/** Tells a guest, before they choose a file, that SolveFirst deletes the upload after 7 days. */
+function GuestRetentionNotice() {
+  return (
+    <div className="flex items-start gap-2.5 rounded-lg border border-db-notice-line bg-db-notice px-3 py-2.5" role="note">
+      <History size={16} aria-hidden="true" className="mt-0.5 flex-none text-db-warn" />
+      <p className="text-[13px] leading-[1.5] text-db-body">
+        <span className="font-semibold text-db-text">Guest uploads are kept for {GUEST_RETENTION_DAYS} days.</span>{" "}
+        After that, SolveFirst deletes the PDF and its study guide.{" "}
+        <Link to="/login" className="font-semibold text-db-accent underline-offset-2 hover:text-db-text hover:underline">
+          Sign in
+        </Link>{" "}
+        to keep your study guides.
+      </p>
+    </div>
   );
 }
 

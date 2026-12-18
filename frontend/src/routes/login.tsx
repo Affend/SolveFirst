@@ -127,6 +127,9 @@ function LoginPage() {
                 <span>Continue as a guest</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </Link>
+              <p className="-mt-3 text-center text-[12px] text-si-muted">
+                Guest uploads are deleted after 7 days.
+              </p>
             </div>
           )}
         </div>

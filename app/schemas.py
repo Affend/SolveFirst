@@ -195,6 +195,7 @@ class ProblemsResponse(BaseModel):
     message: str
     problems: list[ProblemOut]
     processing_started_at: datetime | None = None  # set while the deck is being processed again
+    expires_at: datetime | None = None  # when a guest upload is deleted (UTC); None: it stays
 
 
 class ModelOut(BaseModel):
@@ -238,6 +239,7 @@ class UploadResponse(BaseModel):
     status: str
     already_uploaded: bool  # True when this exact file was uploaded before
     warning: str | None = None
+    expires_at: datetime | None = None  # when a guest upload is deleted (UTC); None: it stays
 
 
 class MeOut(BaseModel):

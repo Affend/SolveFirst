@@ -119,7 +119,7 @@ function StudyGuides() {
     title = "Loading your study guides…";
     detail = "";
   } else if (state.status === "guest") {
-    detail = "Sign in to keep a list of the decks you upload, or open a sample below.";
+    detail = "Sign in to keep a list of the decks you upload, or open a sample below. Guest uploads are deleted after 7 days.";
   } else if (state.status === "error") {
     title = "Your study guides did not load";
     detail = state.error.message;

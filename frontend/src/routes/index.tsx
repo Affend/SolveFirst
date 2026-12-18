@@ -203,7 +203,7 @@ function Hero() {
       </div>
       <p className="flex items-center gap-[7px] pt-3.5 text-[13px] text-lp-faint">
         <FileText size={14} aria-hidden="true" />
-        <span>PDF slides only · Continue as a guest</span>
+        <span>PDF slides only · Guests welcome · Guest uploads are kept for 7 days</span>
       </p>
     </section>
   );

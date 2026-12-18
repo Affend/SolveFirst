@@ -49,7 +49,7 @@ Built by **Team Four Horsemen** (Telkom University, Computer Engineering) for **
 - **Google sign-in or guest use.** Students sign in with Google through Supabase, or continue as a
   guest. Everyone can open the **Dashboard** and the **Sample decks** page. Signed-in students also
   keep a list of their uploads in **My study guides** (with search and delete), and the dashboard
-  shows their newest guides.
+  shows their newest guides. **Guest uploads are deleted after 7 days.**
 - **Delete your own study guides** (`DELETE /me/documents/{id}`).
 - **Duplicate upload detection.** The backend names each file by its SHA-256 hash. An identical
   upload reuses the stored document and its result, so Gemini does not process it twice.
@@ -125,14 +125,21 @@ samples) and `/me/documents` (a signed-in user's own decks). The problems and sl
 deck do not need a sign-in: anyone who has the random 22-character link can open them. Browsers
 can keep a slide image for one day (`Cache-Control: public, max-age=86400`).
 
-**How long a deck is kept:** there is **no automatic deletion**. A deck stays until someone
-deletes it.
+**How long a deck is kept:**
 
+- **Guest uploads are kept for 7 days.** Seven days after its last upload, the backend deletes
+  the document, its pages, problems and steps, and the PDF in the bucket. The upload dialog
+  tells a guest this before they choose a file. The study guide page shows the date and time
+  of the deletion. A new guest upload of the same file starts the 7 days again. An expired deck
+  answers 404 at once. A background thread deletes the expired decks at startup and then every
+  hour (`app/retention.py`).
+- A signed-in upload does not expire. When a signed-in user uploads a file that a guest uploaded
+  before, the deck goes into that user's list and stays.
 - A signed-in user deletes a deck from **My study guides** (`DELETE /me/documents/{id}`). This
   removes the deck from that user's list. Identical files share one stored document. When no
   other account has the deck in its list, the backend also deletes the document, its pages,
-  problems and steps, and the PDF in the bucket. Demo samples always stay.
-- A guest cannot delete an upload. Guest uploads stay stored until an administrator removes them.
+  problems and steps, and the PDF in the bucket.
+- Demo samples always stay.
 
 **Gemini:** the backend sends the PDF and its page text to the Gemini API. The requests use
 `store=False`, which asks Gemini not to store the interaction. The Gemini API terms for your plan
@@ -169,6 +176,7 @@ processing or a deletion. It does not log file contents, tokens or keys.
 | `app/pdf_store.py` | Saves and loads the PDFs in the S3 bucket |
 | `app/models.py`, `app/schemas.py` | The database tables and the JSON shapes |
 | `app/samples.py` | Stores and processes the sample decks, and the command that marks demo samples |
+| `app/retention.py` | Deletes guest uploads 7 days after their last upload |
 | `app/processing.py` | Saves the model's answer as problems and steps, and tracks a running processing |
 | `frontend/src/routes/` | The pages: landing, sign-in, dashboard, study guides, sample decks, problem list, worked solution |
 | `frontend/src/components/` | The upload dialog, the slide panel, the math, the shared layouts |

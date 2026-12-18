@@ -6,6 +6,8 @@ and the demo samples from GET /samples (POST /samples/{file}/open prepares one t
 ready yet). A signed-in user lists their decks with
 GET /me/documents and removes one with DELETE /me/documents/{id}.
 
+Guest uploads are deleted 7 days after their last upload (see app/retention.py).
+
 {id} is a document's random public id (e.g. "x7Qk2bE9..."), never the internal number,
 so nobody can list other people's uploads by counting.
 
@@ -57,6 +59,7 @@ from app.processing import (
     processing_since,
     save_result,
 )
+from app.retention import expires_at_utc, guest_expiry, is_expired, keep_deleting_expired_documents
 from app.samples import (
     file_sha256,
     find_sample_file,
@@ -82,7 +85,8 @@ logger = logging.getLogger("solvefirst")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once when the server starts: make the uploads folder and the database tables, then
-    store and process the sample decks in the background."""
+    store and process the sample decks in the background, and start the deletion of expired
+    guest uploads."""
     settings.upload_dir.mkdir(exist_ok=True)
     tables_ready = False
     try:
@@ -107,7 +111,16 @@ async def lifespan(app: FastAPI):
         # server starts at once and answers requests meanwhile. A daemon thread does not keep a
         # stopping server alive: a processing cut short is tried again at the next start.
         threading.Thread(target=seed_sample_decks, args=(engine,), name="seed-samples", daemon=True).start()
+    stop_retention = threading.Event()
+    if tables_ready:
+        threading.Thread(
+            target=keep_deleting_expired_documents,
+            args=(engine, stop_retention),
+            name="guest-retention",
+            daemon=True,
+        ).start()
     yield
+    stop_retention.set()
 
 
 app = FastAPI(
@@ -181,14 +194,15 @@ async def ai_failed(request: Request, exc: AIError):
 
 
 def get_document_or_404(db: Session, document_id: str) -> Document:
-    """Load a document (by its public id) with its problems and steps, or answer 404."""
+    """Load a document (by its public id) with its problems and steps, or answer 404.
+    An expired guest upload answers 404 too, also before the background thread deletes it."""
     query = (
         select(Document)
         .where(Document.public_id == document_id)
         .options(selectinload(Document.problems).selectinload(Problem.steps))
     )
     document = db.scalar(query)
-    if document is None:
+    if document is None or is_expired(document):
         raise HTTPException(status_code=404, detail="Document not found.")
     return document
 
@@ -212,6 +226,11 @@ def add_to_my_documents(db: Session, user: CurrentUser, document: Document) -> b
     return True
 
 
+def has_owners(db: Session, document: Document) -> bool:
+    """True when the deck is in at least one account's "My study guides"."""
+    return db.scalar(select(UserDocument.id).where(UserDocument.document_id == document.id).limit(1)) is not None
+
+
 def upload_response(document: Document, already_uploaded: bool) -> UploadResponse:
     pages_with_text = sum(1 for page in document.pages if page.text.strip())
     warning = None
@@ -225,6 +244,7 @@ def upload_response(document: Document, already_uploaded: bool) -> UploadRespons
         status=document.status,
         already_uploaded=already_uploaded,
         warning=warning,
+        expires_at=expires_at_utc(document),
     )
 
 
@@ -240,6 +260,7 @@ def problems_response(document: Document, cached: bool) -> ProblemsResponse:
         message=document.message or "",
         problems=[ProblemOut.model_validate(problem) for problem in document.problems],
         processing_started_at=processing_since(document),
+        expires_at=expires_at_utc(document),
     )
 
 
@@ -421,8 +442,9 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
                     user: CurrentUser | None = Depends(optional_user)):
     """Upload a PDF: the file goes to the S3 bucket, its per-page text to TiDB.
 
-    Guests may upload. For a signed-in user, the deck is added to their "My study guides",
-    also when the same file was uploaded before (by them or by someone else)."""
+    Guests may upload. A guest upload is deleted 7 days after its last upload (expires_at in the
+    answer). For a signed-in user, the deck is added to their "My study guides", also when the
+    same file was uploaded before (by them or by someone else), and it does not expire."""
     filename = file.filename or "slides.pdf"
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Only PDF files are supported.")
@@ -457,6 +479,12 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
             changed = True
         if user and add_to_my_documents(db, user, existing):
             changed = True
+        if user and existing.expires_at is not None:
+            existing.expires_at = None  # the deck is in this user's list now: it stays
+            changed = True
+        elif user is None and not existing.is_sample and not has_owners(db, existing):
+            existing.expires_at = guest_expiry()  # a new guest upload starts the 7 days again
+            changed = True
         if changed:
             db.commit()
         return upload_response(existing, already_uploaded=True)
@@ -468,6 +496,7 @@ def upload_document(file: UploadFile = File(..., description="A lecture slide de
         page_count=len(page_texts),
         status="uploaded",
         uploaded_by=user.id if user else None,
+        expires_at=None if user else guest_expiry(),
     )
     document.pages = [Page(page_number=number, text=text) for number, text in enumerate(page_texts, start=1)]
     # Upload before the database commit: a document row never points to a missing file. If the
@@ -595,7 +624,7 @@ def get_problems(document_id: str, db: Session = Depends(get_db)):
 def get_page_image(document_id: str, page_number: int, db: Session = Depends(get_db)):
     """Return one page of the uploaded PDF as a PNG image, to show the slide beside a step."""
     document = db.scalar(select(Document).where(Document.public_id == document_id))
-    if document is None:
+    if document is None or is_expired(document):
         raise HTTPException(status_code=404, detail="Document not found.")
     try:
         png = render_page_png(stored_pdf_path(document), page_number)
