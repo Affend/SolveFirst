@@ -176,8 +176,8 @@ can keep a slide image for one day (`Cache-Control: public, max-age=86400`).
 still apply.
 
 **OpenAI-compatible endpoints:** when a student chooses one of these models, the backend sends the
-page text to that endpoint. It also sends the PDF when `OPENAI_COMPAT_<NAME>_SEND_PDF=true`. The
-terms of that provider apply.
+PDF and its page text to that endpoint. With `OPENAI_COMPAT_<NAME>_SEND_PDF=false` it sends only
+the page text. The terms of that provider apply.
 
 **Logs:** the backend logs the Supabase user id and the internal document number for an upload, a
 processing or a deletion. It does not log file contents, tokens or keys.
@@ -305,7 +305,7 @@ Use placeholders like the ones below. Never commit `.env` or real values.
 | `OPENAI_COMPAT_<NAME>_MODELS` | for each name | `<model-a>,<model-b>`. Each model is a choice in the upload dialog. |
 | `OPENAI_COMPAT_<NAME>_API_KEY` | no | `<api-key>`. Empty for a local server that needs no key. |
 | `OPENAI_COMPAT_<NAME>_LABEL` | no | The provider name that the student sees. Default: the name. |
-| `OPENAI_COMPAT_<NAME>_SEND_PDF` | no | Default `false`: the model gets only the page text. Set `true` only for models that read PDF files. |
+| `OPENAI_COMPAT_<NAME>_SEND_PDF` | no | Default `true`: the model gets the PDF and its page text. Set `false` for models that cannot read PDF files; they get only the page text. |
 | `OPENAI_COMPAT_<NAME>_JSON_MODE` | no | `json_schema` (default) or `json_object`. Use `json_object` when the server refuses JSON schemas. |
 | `OPENAI_COMPAT_<NAME>_REASONING_EFFORT` | no | Sent as `reasoning_effort`, e.g. `high`. Empty = the model's default. |
 | `OPENAI_COMPAT_TIMEOUT_SECONDS` | no | Default `180`. Applies to every OpenAI-compatible endpoint. |

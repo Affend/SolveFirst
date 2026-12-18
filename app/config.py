@@ -108,7 +108,7 @@ class OpenAICompatProvider:
     base_url: str  # e.g. https://openrouter.ai/api/v1
     api_key: str | None  # None for a local server that needs no key
     models: tuple[str, ...]  # the models a student can choose, in this order
-    send_pdf: bool  # True: attach the PDF too. False: send only the page text (works everywhere).
+    send_pdf: bool  # True (default): attach the PDF too. False: send only the page text (works everywhere).
     json_mode: str  # one of JSON_MODES
     reasoning_effort: str | None  # sent as reasoning_effort when set, e.g. "high"
 
@@ -129,7 +129,7 @@ def _openai_compat_provider(name: str) -> OpenAICompatProvider:
         base_url=_required(prefix + "BASE_URL").strip().rstrip("/"),
         api_key=os.getenv(prefix + "API_KEY", "").strip() or None,
         models=models,
-        send_pdf=_flag(prefix + "SEND_PDF", default=False),
+        send_pdf=_flag(prefix + "SEND_PDF", default=True),
         json_mode=json_mode,
         reasoning_effort=os.getenv(prefix + "REASONING_EFFORT", "").strip().lower() or None,
     )
